@@ -100,12 +100,17 @@ func _floor_tile(lv: int, x: int, z: int, sid: String) -> void:
 	if sid == "sol_moquette" and (x * 7 + z * 3) % 5 == 0:
 		c = s.color2
 	var parent := levels[lv]
+	var mat: Material = Geo.std(c, 0.55)
+	match sid:
+		"sol_carrelage": mat = Geo.surf("carrelage")
+		"sol_parquet", "plancher": mat = Geo.surf("parquet")
+		"sol_beton": mat = Geo.surf("beton")
 	if lv == 0:
-		var mi := Geo.box(parent, Vector3(1.0, 0.03, 1.0), Vector3(x + 0.5, 0.015, z + 0.5), Geo.std(c, 0.55 if sid != "sol_beton" else 0.35))
+		var mi := Geo.box(parent, Vector3(1.0, 0.03, 1.0), Vector3(x + 0.5, 0.015, z + 0.5), mat)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		return
 	var y := lv * LEVEL_H
-	var top := Geo.box(parent, Vector3(1.0, 0.06, 1.0), Vector3(x + 0.5, y - 0.03, z + 0.5), Geo.std(c, 0.6))
+	var top := Geo.box(parent, Vector3(1.0, 0.06, 1.0), Vector3(x + 0.5, y - 0.03, z + 0.5), mat)
 	top.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	var under := Geo.box(parent, Vector3(1.0, 0.2, 1.0), Vector3(x + 0.5, y - 0.16, z + 0.5), Geo.std(Color(0.3, 0.3, 0.33), 0.6, 0.3))
 	under.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
@@ -118,7 +123,8 @@ func _wall(lv: int, x: int, z: int, d: int, sid: String) -> void:
 	var y := lv * LEVEL_H
 	var size := Vector3(1.0 + 0.15, h, 0.15) if d == 0 else Vector3(0.15, h, 1.0 + 0.15)
 	var pos := Vector3(x + 0.5, y + h * 0.5, z) if d == 0 else Vector3(x, y + h * 0.5, z + 0.5)
-	var mi := Geo.box(levels[lv], size, pos, Geo.std(s.color, 0.85))
+	var wmat: Material = Geo.surf("brique") if sid == "mur" else (Geo.surf("platre") if sid == "mur_blanc" else Geo.surf("bois"))
+	var mi := Geo.box(levels[lv], size, pos, wmat)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	if s.kind == "low_wall":
 		Geo.box(mi, Vector3(size.x + 0.06, 0.06, size.z + 0.06), Vector3(0, h * 0.5 + 0.03, 0), Geo.std(Color(0.5, 0.36, 0.22)))
@@ -137,7 +143,7 @@ func _stair(lv: int, x: int, z: int, rot: int) -> void:
 	holder.position = start
 	holder.rotation.y = [0.0, -PI / 2, PI, PI / 2][rot % 4]
 	levels[lv].add_child(holder)
-	var wood := Geo.std(Catalog.STRUCT.escalier.color, 0.7)
+	var wood := Geo.surf("bois")
 	var steps := 14
 	var run := float(STAIR_LEN) / steps
 	var rise := LEVEL_H / steps

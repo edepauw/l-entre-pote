@@ -112,19 +112,37 @@ func _environment() -> void:
 	sky.sky_material = sm
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.8, 0.78, 0.75)
 	env.ambient_light_color = Color(0.75, 0.72, 0.7)
 	env.ambient_light_energy = 0.55
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.0
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 1.25
 	env.glow_enabled = true
-	env.glow_intensity = 0.7
-	env.glow_bloom = 0.08
-	env.glow_hdr_threshold = 1.1
+	env.glow_intensity = 0.9
+	env.glow_bloom = 0.05
+	env.glow_hdr_threshold = 0.9
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	env.ssao_enabled = true
-	env.ssao_radius = 1.2
-	env.ssao_intensity = 1.6
+	env.ssao_radius = 1.0
+	env.ssao_intensity = 2.2
+	env.ssao_detail = 0.8
+	env.ssil_enabled = true
+	env.ssil_radius = 4.0
+	env.ssil_intensity = 1.2
+	env.sdfgi_enabled = true
+	env.sdfgi_use_occlusion = true
+	env.sdfgi_cascades = 3
+	env.sdfgi_min_cell_size = 0.15
+	env.sdfgi_energy = 1.5
+	env.sdfgi_bounce_feedback = 0.6
+	env.volumetric_fog_enabled = true
+	env.volumetric_fog_density = 0.012
+	env.volumetric_fog_albedo = Color(0.9, 0.85, 0.8)
+	env.volumetric_fog_length = 48.0
+	env.volumetric_fog_ambient_inject = 0.15
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.12
+	env.adjustment_saturation = 1.18
+	env.adjustment_contrast = 1.06
 	we.environment = env
 	add_child(we)
 	sun = DirectionalLight3D.new()
@@ -135,17 +153,18 @@ func _environment() -> void:
 
 
 func _hangar() -> void:
-	var concrete := Geo.std(Color(0.47, 0.47, 0.48), 0.9)
+	var concrete := Geo.surf("hangar")
 	Geo.box(nav, Vector3(HALF_X * 2, 0.4, HALF_Z * 2), Vector3(0, -0.2, 0), concrete, true)
 	# Painted lines on the concrete, like an old warehouse.
 	var paint := Geo.std(Color(0.85, 0.7, 0.2), 0.8)
 	for x in [-12.0, 0.0, 12.0]:
 		var l := Geo.box(self, Vector3(0.12, 0.01, HALF_Z * 2 - 1.0), Vector3(x, 0.005, 0), paint)
 		l.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var metal := Geo.std(Color(0.55, 0.58, 0.6), 0.6, 0.4)
-	var brick := Geo.std(Color(0.55, 0.3, 0.24), 0.9)
+	var metal := Geo.surf("tole")
+	var brick := Geo.surf("brique")
 	_window_mat = Geo.std(Color(0.7, 0.85, 1.0), 0.2, 0.0, Color(0.7, 0.85, 1.0), 0.6).duplicate()
 	var h := ROOF_Y
+	var frame := Geo.std(Color(0.15, 0.15, 0.17), 0.5, 0.6)
 	# North, east and west walls: brick base, corrugated metal above, a band of high windows.
 	for side in [[Vector3(0, 0, -HALF_Z - 0.15), Vector3(HALF_X * 2 + 0.6, 0, 0.3)], [Vector3(-HALF_X - 0.15, 0, 0), Vector3(0.3, 0, HALF_Z * 2)], [Vector3(HALF_X + 0.15, 0, 0), Vector3(0.3, 0, HALF_Z * 2)]]:
 		var c: Vector3 = side[0]
@@ -154,6 +173,13 @@ func _hangar() -> void:
 		_cut_box(Vector3(maxf(s.x, 0.3), 3.0, maxf(s.z, 0.3)), c + Vector3(0, 4.0, 0), metal)
 		var win := Geo.box(self, Vector3(maxf(s.x - 2.0, 0.32), 1.6, maxf(s.z - 2.0, 0.32)), c + Vector3(0, 6.3, 0), _window_mat)
 		win.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var along := Vector3(1, 0, 0) if s.x > s.z else Vector3(0, 0, 1)
+		var span := maxf(s.x, s.z) - 2.0
+		var k := -span * 0.5
+		while k <= span * 0.5 + 0.01:
+			Geo.box(self, Vector3(0.08, 1.6, 0.08) + along.abs() * 0.0 + (Vector3(0, 0, 0.3) if s.x > s.z else Vector3(0.3, 0, 0)), c + along * k + Vector3(0, 6.3, 0), frame)
+			k += 1.5
+		Geo.box(self, along * span + Vector3(0, 0.07, 0) + (Vector3(0, 0, 0.36) if s.x > s.z else Vector3(0.36, 0, 0)), c + Vector3(0, 6.3, 0), frame)
 		_cut_box(Vector3(maxf(s.x, 0.3), 2.5, maxf(s.z, 0.3)), c + Vector3(0, 8.35, 0), metal)
 	# South wall with the big door.
 	var zf := HALF_Z + 0.15
@@ -162,9 +188,8 @@ func _hangar() -> void:
 	_cut_box(Vector3(left_w, h, 0.3), Vector3(-HALF_X + left_w * 0.5, h * 0.5, zf), brick)
 	_cut_box(Vector3(right_w, h, 0.3), Vector3(HALF_X - right_w * 0.5, h * 0.5, zf), brick)
 	_cut_box(Vector3(DOOR_W, h - 3.2, 0.3), Vector3(DOOR_X, 3.2 + (h - 3.2) * 0.5, zf), brick)
-	var frame := Geo.std(Color(0.15, 0.15, 0.17), 0.5, 0.6)
 	Geo.box(self, Vector3(DOOR_W + 0.3, 0.25, 0.4), Vector3(DOOR_X, 3.25, zf), frame)
-	var rail := Geo.box(self, Vector3(DOOR_W, 0.6, 0.12), Vector3(DOOR_X, 3.0, zf + 0.2), Geo.std(Color(0.5, 0.52, 0.55), 0.5, 0.6))
+	var rail := Geo.box(self, Vector3(DOOR_W, 0.6, 0.12), Vector3(DOOR_X, 3.0, zf + 0.2), Geo.surf("rideau"))
 	rail.name = "Rideau"
 	# Shop windows on the south wall, glowing at night.
 	for x in [-14.0, 1.0, 8.0, 14.0]:
@@ -174,10 +199,13 @@ func _hangar() -> void:
 		w.set_meta("full_h", 1.8)
 		w.set_meta("base_y", 0.9)
 	# Roof with skylight strips letting the sun in.
-	var roof := Geo.std(Color(0.42, 0.44, 0.46), 0.7, 0.4)
+	var roof := Geo.surf("toit")
 	_skylight = StandardMaterial3D.new()
-	_skylight.albedo_color = Color(0.75, 0.85, 0.95, 0.35)
-	_skylight.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_skylight.albedo_color = Color(0.8, 0.85, 0.9)
+	_skylight.roughness = 0.6
+	_skylight.emission_enabled = true
+	_skylight.emission = Color(0.85, 0.9, 1.0)
+	_skylight.emission_energy_multiplier = 0.6
 	_skylight.cull_mode = BaseMaterial3D.CULL_DISABLED
 	for i in 6:
 		var x0 := -HALF_X + i * 6.0
@@ -196,18 +224,19 @@ func _hangar() -> void:
 			var lamp := Node3D.new()
 			lamp.position = Vector3(x, h - 1.0, z)
 			add_child(lamp)
-			Geo.cyl(lamp, 0.01, 1.0, Vector3(0, 0.5, 0), frame)
-			var shade := Geo.cyl(lamp, 0.38, 0.3, Vector3(0, 0, 0), Geo.std(Color(0.2, 0.32, 0.28), 0.5, 0.5), Vector3.ZERO, 0.1)
-			shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			var bm := Geo.std(Color(1, 0.9, 0.7), 0.3, 0.0, Color(1, 0.85, 0.6), 0.2).duplicate()
-			Geo.sphere(lamp, 0.16, Vector3(0, -0.2, 0), bm)
-			_lamp_mats.append(bm)
+			var model := Props.kenney("deco/suspension", 1.6)
+			var mh := Props.bounds(model).size.y
+			model.position.y = 1.0 - mh
+			lamp.add_child(model)
+			for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			var sp := SpotLight3D.new()
-			sp.position = Vector3(0, -0.3, 0)
+			sp.position = Vector3(0, 1.0 - mh + 0.05, 0)
 			sp.rotation.x = -PI / 2
 			sp.light_color = Color(1, 0.86, 0.66)
-			sp.spot_range = 13.0
-			sp.spot_angle = 52.0
+			sp.spot_range = 14.0
+			sp.spot_angle = 58.0
+			sp.light_volumetric_fog_energy = 0.6
 			sp.spot_attenuation = 0.8
 			sp.shadow_enabled = x == -13.5 or x == -4.5
 			lamp.add_child(sp)
@@ -224,6 +253,7 @@ func _hangar() -> void:
 	var sh := SignHold.new()
 	sh.world = self
 	sign_node.add_child(sh)
+	_dressing()
 	# Big neon name above the door, outside.
 	var neon := Geo.label(self, "L'ENTRE-POTES", Vector3(DOOR_X, 4.6, HALF_Z + 0.35), 150, Color(1.0, 0.75, 0.9), 0.0, 18)
 	neon.outline_modulate = Color(1.0, 0.25, 0.6)
@@ -233,6 +263,62 @@ func _hangar() -> void:
 	sub.outline_modulate = Color(0.2, 0.6, 1.0)
 	sub.pixel_size = 0.005
 	sub.shaded = false
+
+
+## Small things on the walls that make the hangar feel used: lamps, extinguishers,
+## electrical box, a clock, the chalkboard menu.
+func _dressing() -> void:
+	var walls := [
+		[Vector3(-HALF_X, 0, 0), PI / 2, Vector3(0, 0, 1)],
+		[Vector3(0, 0, -HALF_Z), 0.0, Vector3(1, 0, 0)],
+		[Vector3(HALF_X, 0, 0), -PI / 2, Vector3(0, 0, 1)],
+	]
+	var lit := 0
+	for w in walls:
+		var base: Vector3 = w[0]
+		var along: Vector3 = w[2]
+		var span := HALF_Z if along.z > 0 else HALF_X
+		var k := -span + 3.0
+		while k < span - 1.0:
+			var lamp := _wall_thing("furniture/lampWall", base + along * k, w[1], 2.7, 2.4)
+			var warm := base.x < 0.0 and k < 8.0
+			if warm and lit < 6:
+				lit += 1
+				var o := OmniLight3D.new()
+				o.light_color = Color(1, 0.72, 0.45)
+				o.light_energy = 1.4
+				o.omni_range = 5.0
+				o.position = Vector3(0, 0.1, 0.35)
+				lamp.add_child(o)
+				_lamps.append(o)
+			k += 6.0
+	_wall_thing("deco/extincteur", Vector3(-HALF_X, 0, 3.0), PI / 2, 0.8)
+	_wall_thing("deco/extincteur", Vector3(HALF_X, 0, -4.0), -PI / 2, 0.8)
+	_wall_thing("deco/tableau_elec", Vector3(-15.5, 0, -HALF_Z), 0.0, 1.2)
+	_wall_thing("deco/horloge", Vector3(-HALF_X, 0, -1.0), PI / 2, 2.3, 1.4)
+	var board := Props.kenney("deco/ardoise", 1.0)
+	board.position = Vector3(-5.6, 0, 6.6)
+	board.rotation.y = -0.6
+	add_child(board)
+	var menu := Geo.label(board, "Café ........ 1,50
+Demi ........ 3,00
+Diabolo ..... 2,50
+Grattage ... 2,00", Vector3(0, 0.78, 0.04), 40, Color(0.95, 0.95, 0.9), 0.0, 0)
+	menu.pixel_size = 0.0035
+	menu.position.z = 0.04
+	var sign := Geo.label(board, "Aujourd'hui", Vector3(0, 1.08, 0.04), 48, Color(1, 0.85, 0.5), 0.0, 0)
+	sign.pixel_size = 0.0035
+	sign.position.z = 0.04
+
+
+func _wall_thing(id: String, at: Vector3, rot: float, y: float, scale := 1.0) -> Node3D:
+	var m := Props.kenney(id, scale)
+	add_child(m)
+	m.rotation.y = rot
+	var bb := Props.bounds(m)
+	var depth := bb.size.z
+	m.position = at + Vector3(sin(rot), 0, cos(rot)) * (depth * 0.5 + 0.01) + Vector3(0, y, 0)
+	return m
 
 
 func _cut_box(size: Vector3, pos: Vector3, mat: Material) -> void:
@@ -245,9 +331,9 @@ func _cut_box(size: Vector3, pos: Vector3, mat: Material) -> void:
 
 
 func _street() -> void:
-	var walk := Geo.std(Color(0.6, 0.58, 0.55), 0.9)
+	var walk := Geo.surf("trottoir")
 	Geo.box(nav, Vector3(60, 0.3, 5.6), Vector3(0, -0.15, HALF_Z + 2.5), walk, true)
-	var road := Geo.box(self, Vector3(60, 0.3, 8.0), Vector3(0, -0.27, HALF_Z + 9.3), Geo.std(Color(0.2, 0.2, 0.22), 0.85))
+	var road := Geo.box(self, Vector3(60, 0.3, 8.0), Vector3(0, -0.27, HALF_Z + 9.3), Geo.surf("asphalte"))
 	road.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	Geo.box(self, Vector3(60, 0.25, 0.25), Vector3(0, -0.02, HALF_Z + 5.3), Geo.std(Color(0.7, 0.68, 0.65)))
 	for x in range(-26, 27, 4):
@@ -256,14 +342,12 @@ func _street() -> void:
 	Geo.box(nav, Vector3(60, 0.3, 30), Vector3(0, -0.15, -HALF_Z - 15.2), Geo.std(Color(0.35, 0.42, 0.3), 1.0), false)
 	for side in [-1.0, 1.0]:
 		Geo.box(self, Vector3(14, 0.3, 30), Vector3(side * (HALF_X + 7.2), -0.15, 0), Geo.std(Color(0.35, 0.42, 0.3), 1.0))
-	var pole := Geo.std(Color(0.18, 0.2, 0.2), 0.5, 0.6)
 	for x in [-20.0, -10.0, 4.0, 16.0]:
-		Geo.cyl(self, 0.08, 4.5, Vector3(x, 2.25, HALF_Z + 4.6), pole)
-		Geo.box(self, Vector3(0.9, 0.12, 0.3), Vector3(x, 4.5, HALF_Z + 4.4), pole)
-		var b := Geo.std(Color(1, 0.85, 0.55), 0.3, 0.0, Color(1, 0.8, 0.5), 2.5).duplicate()
-		Geo.box(self, Vector3(0.5, 0.05, 0.2), Vector3(x + 0.25, 4.43, HALF_Z + 4.4), b)
-		_lamp_mats.append(b)
-		var l := Geo.omni(self, Vector3(x, 4.2, HALF_Z + 4.3), Color(1, 0.8, 0.5), 0.0, 9.0)
+		var sl := Props.kenney("deco/reverbere", 1.15)
+		sl.position = Vector3(x, 0, HALF_Z + 4.7)
+		sl.rotation.y = PI
+		add_child(sl)
+		var l := Geo.omni(self, Vector3(x, 4.3, HALF_Z + 4.3), Color(1, 0.8, 0.5), 0.0, 10.0)
 		_lamps.append(l)
 	# Houses across the road, simple and varied.
 	_house_win = Geo.std(Color(0.3, 0.35, 0.4), 0.2, 0.0, Color(1.0, 0.75, 0.4), 0.0).duplicate()
@@ -292,7 +376,8 @@ func _starter_layout() -> void:
 	for x in range(-16, -10):
 		structure.walls[Structure.wkey(0, x, 7, 0)] = "muret"
 	structure.rebuild()
-	place_item("comptoir", Vector3(-12.0, 0, 0.2), 0.0, 0)
+	place_item("vitrine", Vector3(-12.0, 0, -0.75), 0.0, 0)
+	place_item("comptoir", Vector3(-12.0, 0, 0.55), 0.0, 0)
 	place_item("grattage", Vector3(-7.4, 0, 0.0), 0.0, 0)
 	place_item("table", Vector3(-14.0, 0, 4.2), 0.0, 0)
 	place_item("table", Vector3(-9.0, 0, 4.4), 0.4, 0)
@@ -434,16 +519,16 @@ func _update_daylight() -> void:
 	sun.light_energy = 1.4 * daylight
 	sun.light_color = Color(1, 0.95, 0.88).lerp(Color(1, 0.55, 0.3), dusk)
 	sun.visible = daylight > 0.01
-	env.ambient_light_energy = lerpf(0.18, 0.55, daylight)
-	env.ambient_light_color = Color(0.45, 0.5, 0.75).lerp(Color(0.8, 0.76, 0.72), daylight)
+	env.ambient_light_energy = lerpf(0.18, 0.9, daylight)
+	env.ambient_light_color = Color(0.55, 0.55, 0.7).lerp(Color(0.85, 0.82, 0.78), daylight)
 	var sm := env.sky.sky_material as ProceduralSkyMaterial
 	sm.sky_top_color = Color(0.03, 0.04, 0.1).lerp(Color(0.35, 0.55, 0.85), daylight).lerp(Color(0.45, 0.35, 0.6), dusk * 0.5)
 	sm.sky_horizon_color = Color(0.08, 0.08, 0.15).lerp(Color(0.8, 0.75, 0.7), daylight).lerp(Color(1.0, 0.55, 0.35), dusk * 0.6)
 	var night := 1.0 - daylight
-	var on := 0.35 + night * 0.65 if Game.is_open or night > 0.3 else 0.15
+	var on := 0.6 + night * 0.4 if Game.is_open or night > 0.3 else 0.45
 	for l in _lamps:
 		if l is SpotLight3D:
-			l.light_energy = 3.2 * on
+			l.light_energy = 6.0 * on
 		else:
 			l.light_energy = 1.6 * night
 	for m in _lamp_mats:
@@ -452,6 +537,7 @@ func _update_daylight() -> void:
 	_window_mat.emission_energy_multiplier = lerpf(0.6, 0.35, night)
 	_window_mat.albedo_color = Color(0.7, 0.85, 1.0).lerp(Color(0.05, 0.06, 0.1), night)
 	_house_win.emission_energy_multiplier = night * 1.6
+	_skylight.emission_energy_multiplier = lerpf(0.02, 0.6, daylight)
 
 
 func _spawn_interval() -> float:
@@ -484,8 +570,7 @@ func _spawn_client() -> void:
 	var n := Npc.new()
 	npc_root.add_child(n)
 	var nm: String = (Catalog.TROUBLE_NAMES if trouble else Catalog.CLIENT_NAMES)[_rng.randi() % (Catalog.TROUBLE_NAMES if trouble else Catalog.CLIENT_NAMES).size()]
-	var models: Array = Catalog.TROUBLE_MODELS if trouble else Catalog.CLIENT_MODELS
-	n.setup(self, models[_rng.randi() % models.size()], nm, trouble)
+	n.setup(self, ("rnd_t:%d" if trouble else "rnd:%d") % _rng.randi(), nm, trouble)
 	var side := -1.0 if _rng.randf() < 0.5 else 1.0
 	n.global_position = Vector3(DOOR_X + side * _rng.randf_range(10, 16), 0.1, HALF_Z + _rng.randf_range(2.0, 4.0))
 	Game.tonight.clients += 1

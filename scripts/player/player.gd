@@ -38,7 +38,7 @@ func _ready() -> void:
 	add_child(cs)
 	avatar = Avatar.new()
 	add_child(avatar)
-	avatar.setup("character-male-c", "", UiTheme.GOLD)
+	avatar.setup("pote-patron", "", UiTheme.GOLD)
 	avatar.rotation.y = PI
 	for mi: MeshInstance3D in avatar.find_children("*", "MeshInstance3D", true, false):
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY

@@ -46,11 +46,21 @@ Déballe les colis, place les attractions, tourne la pancarte « OUVERT » et fa
 Godot_v4.7.2-stable_mono_win64_console.exe --path . --audio-driver Dummy --position 6000,6000 -- --test=all --out=captures/t
 ```
 
-Tests disponibles : `start`, `ragdoll`, `trouble`, `build`, `staff`, `night`, `phone`, `gallery`, `menu`, `all`.
+Tests disponibles : `start`, `ragdoll`, `trouble`, `build`, `staff`, `night`, `phone`, `gallery`, `menu`, `vue`, `potes`, `all`.
+
+Reconstruire les modèles Blender (Blender 2.93) :
+
+```
+blender -b -P tools/blender/characters.py -- models/chars/character-male-a.glb models/potes [dossier_apercus]
+blender -b -P tools/blender/bar_props.py -- models/bar
+blender -b -P tools/blender/deco_props.py -- models/deco
+```
 
 ## Crédits
 
-- Modèles 3D : [Kenney](https://kenney.nl) (Mini Characters, Mini Arcade, Furniture Kit, Food Kit), licence CC0.
+- Personnages : kit modulaire maison (`tools/blender/characters.py`), tirés au hasard par `PoteGen` ; squelette et animations repris de Kenney Mini Characters (CC0).
+- Comptoir, vitrine à tabac, grattage, carotte et déco du hangar : modélisés dans Blender (`tools/blender/bar_props.py`, `tools/blender/deco_props.py`).
+- Autres modèles 3D : [Kenney](https://kenney.nl) (Mini Arcade, Furniture Kit, Food Kit), licence CC0.
 - Bruits de pas : Kenney Impact Sounds, licence CC0.
 - Sons et musique : synthétisés dans le jeu.
 - Moteur : Godot Engine 4.7.

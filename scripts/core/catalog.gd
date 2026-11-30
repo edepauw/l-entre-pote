@@ -92,6 +92,7 @@ const ITEMS := {
 		"anim": "holding-right-shoot", "fun": 2.0,
 	},
 	# --- Déco : rend les clients heureux autour ---
+	"vitrine": {"name": "La Vitrine à Tabac", "desc": "Des rangées de paquets bien alignés derrière la vitre. Le cœur d'un vrai tabac.", "kind": "deco", "price": 400, "level": 0, "model": "proc:vitrine", "size": Vector2(2.4, 0.45), "ambiance": 1.5},
 	"plante": {"name": "La Plante Verte de Rire", "desc": "Une plante en pot. Elle écoute les clients sans juger.", "kind": "deco", "price": 60, "level": 0, "model": "furniture/pottedPlant", "scale": 2.4, "ambiance": 1.0},
 	"tabouret": {"name": "Le Tabouret de Soi", "desc": "Tabouret de bar. Confort discutable, style indiscutable.", "kind": "deco", "price": 40, "level": 0, "model": "furniture/stoolBar", "scale": 2.4, "ambiance": 0.5},
 	"table": {"name": "La Table de Multiplication", "desc": "Table ronde. On y pose les verres, et parfois les coudes.", "kind": "deco", "price": 120, "level": 0, "model": "furniture/tableRound", "scale": 2.0, "ambiance": 1.0},
@@ -122,10 +123,10 @@ const STRUCT := {
 
 ## Staff, unlocked by reputation level. Salary is paid each night.
 const STAFF := {
-	"caisse": {"name": "Sophie Nances", "job": "Employée", "desc": "Fait le tour des machines et récupère l'argent.", "salary": 60, "level": 2, "model": "character-female-b"},
-	"menage": {"name": "Serge Pillière", "job": "Agent de nettoyage", "desc": "Nettoie tout ce que les clients salissent.", "salary": 55, "level": 3, "model": "character-male-d"},
-	"maintenance": {"name": "Gégé Laclé", "job": "Agent de maintenance", "desc": "Entretient et répare les machines.", "salary": 70, "level": 4, "model": "character-worker"},
-	"securite": {"name": "Bruno Videur", "job": "Sécurité", "desc": "Sort les fauteurs de troubles et ramasse les KO.", "salary": 90, "level": 5, "model": "character-soldier"},
+	"caisse": {"name": "Sophie Nances", "job": "Employée", "desc": "Fait le tour des machines et récupère l'argent.", "salary": 60, "level": 2, "model": "pote-sophie"},
+	"menage": {"name": "Serge Pillière", "job": "Agent de nettoyage", "desc": "Nettoie tout ce que les clients salissent.", "salary": 55, "level": 3, "model": "pote-serge"},
+	"maintenance": {"name": "Gégé Laclé", "job": "Agent de maintenance", "desc": "Entretient et répare les machines.", "salary": 70, "level": 4, "model": "pote-gege"},
+	"securite": {"name": "Bruno Videur", "job": "Sécurité", "desc": "Sort les fauteurs de troubles et ramasse les KO.", "salary": 90, "level": 5, "model": "pote-bruno"},
 }
 
 ## Reputation levels: points needed and a title.
@@ -150,12 +151,6 @@ const CLIENT_NAMES := [
 ]
 
 const TROUBLE_NAMES := ["Ray Volté", "Al Kolo", "Rocky Bal-Boum", "Bob Agarre", "Jean-Mi Lébouteil", "Kévin Tamarre", "Teddy Fficile", "Gaston Lagaffe-Pas"]
-
-const CLIENT_MODELS := [
-	"character-male-a", "character-male-b", "character-male-c", "character-male-e", "character-male-f", "character-male-g",
-	"character-female-a", "character-female-c", "character-female-d", "character-female-e", "character-female-f",
-]
-const TROUBLE_MODELS := ["character-raider", "character-zombie", "character-male-g", "character-knight"]
 
 const HAPPY_LINES := [
 	"Santé !", "C'est ma tournée… de toi.", "J'adore ce hangar !", "Encore une !", "Quel endroit, mes aïeux !",

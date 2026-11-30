@@ -46,6 +46,45 @@ static func std(c: Color, rough := 0.8, metal := 0.0, emit := Color(0, 0, 0), em
 	return m
 
 
+## Stylized surfaces (shaders/surface.gdshader): flat colours, clean patterns, soft bevels.
+## pattern: 0 flat, 1 bricks, 2 checker tiles, 3 planks, 4 corrugated, 5 slabs.
+const SURF := {
+	"hangar": {"pattern": 5, "a": Color(0.6, 0.62, 0.66), "b": Color(0.57, 0.59, 0.63), "j": Color(0.47, 0.49, 0.53), "cell": Vector2(3.0, 3.0), "joint": 0.015, "vary": 0.02, "rough": 0.75},
+	"beton": {"pattern": 5, "a": Color(0.74, 0.75, 0.78), "b": Color(0.7, 0.71, 0.74), "j": Color(0.6, 0.61, 0.64), "cell": Vector2(1.0, 1.0), "joint": 0.008, "vary": 0.02, "rough": 0.35},
+	"brique": {"pattern": 1, "a": Color(0.8, 0.4, 0.29), "b": Color(0.72, 0.34, 0.25), "j": Color(0.93, 0.86, 0.76), "cell": Vector2(0.5, 0.2), "joint": 0.016, "vary": 0.05, "rough": 0.9},
+	"tole": {"pattern": 4, "a": Color(0.42, 0.62, 0.62), "cell": Vector2(0.3, 0.3), "rough": 0.5, "metal": 0.2},
+	"toit": {"pattern": 4, "a": Color(0.35, 0.45, 0.5), "cell": Vector2(0.4, 0.4), "rough": 0.55, "metal": 0.2},
+	"carrelage": {"pattern": 2, "a": Color(0.96, 0.92, 0.83), "b": Color(0.8, 0.27, 0.27), "j": Color(0.85, 0.8, 0.72), "cell": Vector2(0.5, 0.5), "joint": 0.008, "vary": 0.03, "rough": 0.35},
+	"parquet": {"pattern": 3, "a": Color(0.78, 0.52, 0.3), "b": Color(0.7, 0.45, 0.26), "j": Color(0.45, 0.28, 0.16), "cell": Vector2(1.2, 0.2), "joint": 0.006, "vary": 0.05, "rough": 0.5},
+	"platre": {"pattern": 0, "a": Color(0.95, 0.93, 0.88), "rough": 0.9},
+	"bois": {"pattern": 3, "a": Color(0.6, 0.38, 0.22), "b": Color(0.55, 0.34, 0.2), "j": Color(0.36, 0.22, 0.13), "cell": Vector2(1.0, 0.18), "joint": 0.006, "vary": 0.05, "rough": 0.55},
+	"asphalte": {"pattern": 0, "a": Color(0.27, 0.29, 0.34), "rough": 0.9, "ao": 0.0},
+	"trottoir": {"pattern": 5, "a": Color(0.78, 0.77, 0.74), "b": Color(0.74, 0.73, 0.7), "j": Color(0.6, 0.59, 0.57), "cell": Vector2(0.6, 0.6), "joint": 0.012, "vary": 0.03, "rough": 0.85, "ao": 0.0},
+	"rideau": {"pattern": 4, "a": Color(0.6, 0.64, 0.68), "cell": Vector2(0.12, 0.12), "rough": 0.5, "metal": 0.3},
+}
+
+
+static func surf(kind: String, tint := Color(1, 1, 1), _tile := -1.0) -> ShaderMaterial:
+	var key := "s%s_%s" % [kind, tint.to_html()]
+	if _mat_cache.has(key):
+		return _mat_cache[key]
+	var d: Dictionary = SURF[kind]
+	var m := ShaderMaterial.new()
+	m.shader = shader("res://shaders/surface.gdshader")
+	m.set_shader_parameter("pattern", d.pattern)
+	for k in ["a", "b", "j"]:
+		var c: Color = d.get(k, d.a) * tint
+		m.set_shader_parameter("col_" + k, Vector3(c.r, c.g, c.b))
+	m.set_shader_parameter("cell", d.get("cell", Vector2.ONE))
+	m.set_shader_parameter("joint", d.get("joint", 0.01))
+	m.set_shader_parameter("vary", d.get("vary", 0.0))
+	m.set_shader_parameter("rough", d.get("rough", 0.8))
+	m.set_shader_parameter("metal", d.get("metal", 0.0))
+	m.set_shader_parameter("base_ao", d.get("ao", 0.12))
+	_mat_cache[key] = m
+	return m
+
+
 static func segments(w: float, h: float, holes: Array) -> Array:
 	var hs := holes.duplicate()
 	hs.sort_custom(func(a: Rect2, b: Rect2) -> bool: return a.position.x < b.position.x)

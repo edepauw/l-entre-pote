@@ -30,6 +30,8 @@ static func run(main: Node, which: String) -> void:
 			"night": await _night()
 			"phone": await _phone()
 			"gallery": await _gallery()
+			"vue": await _vue()
+			"potes": await _potes()
 		if _main.world:
 			_main.teardown()
 			await wait(0.3)
@@ -84,6 +86,66 @@ static func eyes(w: World, pos: Vector3, target: Vector3) -> void:
 	w.player.velocity = Vector3.ZERO
 	w.player.look_at_point(target)
 	w.player.camera.current = true
+
+
+## Line-up of every character, to judge them side by side.
+static func _potes() -> void:
+	var w := await _new_game()
+	var ids: Array = ["pote-patron", "pote-sophie", "pote-serge", "pote-gege", "pote-bruno"]
+	for i in 19:
+		ids.append(("rnd_t:%d" if i % 5 == 4 else "rnd:%d") % (i * 7919 + 13))
+	var first: Avatar = null
+	for i in ids.size():
+		var a := Avatar.new()
+		w.add_child(a)
+		a.setup(ids[i])
+		a.global_position = Vector3(-4.0 + (i % 8) * 1.15 + (0.55 if (i / 8) % 2 == 1 else 0.0), 0.03, 1.5 + (i / 8) * 1.5)
+		if i == 4:
+			a.play("walk")
+		if first == null:
+			first = a
+	check(first.anim != null and first.anim.has_animation("walk") and first.anim.has_animation("idle") and first.anim.has_animation("sit"), "animations des potes")
+	var looks := {}
+	for i in 1000:
+		looks[str(PoteGen.part_names(PoteGen.spec("rnd:%d" % i)))] = true
+	check(looks.size() > 600, "%d silhouettes différentes sur 1000 tirages (hors couleurs)" % looks.size())
+	var cam := Camera3D.new()
+	w.add_child(cam)
+	cam.fov = 50.0
+	cam.global_position = Vector3(0.3, 3.4, 9.8)
+	cam.look_at(Vector3(0.3, 0.7, 2.9))
+	cam.current = true
+	await wait(1.5)
+	await shot("potes")
+	cam.global_position = Vector3(-1.1, 1.15, 4.7)
+	cam.look_at(Vector3(-1.1, 0.95, 1.5))
+	await wait(0.5)
+	await shot("potes_zoom")
+
+
+## Visual check: the bar through the boss's eyes, by day and by night.
+static func _vue() -> void:
+	var w := await _new_game()
+	var views := [[Vector3(-3.5, 0.1, 7.5), Vector3(-12, 1.2, 1)], [Vector3(-9.5, 0.1, 5.5), Vector3(-12, 1.3, 0)], [Vector3(-14.5, 0.1, 5.5), Vector3(0, 2.5, -6)]]
+	for hour in [16.5, 22.5]:
+		Game.minutes = int(hour * 60.0)
+		w._update_daylight()
+		for i in views.size():
+			eyes(w, views[i][0], views[i][1])
+			await wait(1.2)
+			await shot("vue_%d_%d" % [int(hour), i])
+	# Some clients at the counter, to judge characters next to the props.
+	for k in 3:
+		var c := Npc.new()
+		w.npc_root.add_child(c)
+		c.setup(w, "rnd:%d" % (k + 40), Catalog.CLIENT_NAMES[k])
+		c.state = "test"
+		c.global_position = Vector3(-13.1 + k * 1.1, 0.05, 1.7)
+		c.rotation.y = 0.0
+	eyes(w, Vector3(-11.5, 0.1, 5.0), Vector3(-12, 1.2, 0.5))
+	await wait(1.5)
+	await shot("vue_clients")
+	check(true, "captures de la vue")
 
 
 static func _start() -> void:
@@ -161,7 +223,7 @@ static func _start() -> void:
 static func _spawn(w: World, pos: Vector3, trouble := false) -> Npc:
 	var n := Npc.new()
 	w.npc_root.add_child(n)
-	n.setup(w, "character-male-b" if not trouble else "character-raider", "Testeur" if not trouble else "Ray Volté", trouble)
+	n.setup(w, "rnd:7" if not trouble else "rnd_t:7", "Testeur" if not trouble else "Ray Volté", trouble)
 	n.global_position = pos
 	n.state = "test"
 	return n

@@ -27,8 +27,6 @@ static func create(z: Dictionary) -> ClutterZone:
 func _build() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(zid)
-	var wood := Geo.std(Color(0.6, 0.45, 0.28))
-	var tarp := [Geo.std(Color(0.32, 0.4, 0.48), 0.95), Geo.std(Color(0.4, 0.42, 0.34), 0.95), Geo.std(Color(0.45, 0.36, 0.3), 0.95)]
 	var n := int(rect.get_area() / 4.0)
 	for i in n:
 		var p := Vector3(rng.randf_range(rect.position.x + 0.6, rect.end.x - 0.6), 0, rng.randf_range(rect.position.y + 0.6, rect.end.y - 0.6))
@@ -36,23 +34,36 @@ func _build() -> void:
 		holder.position = p
 		holder.rotation.y = rng.randf() * TAU
 		add_child(holder)
-		match rng.randi() % 4:
+		match rng.randi() % 5:
 			0:
-				for k in rng.randi_range(1, 4):
-					Geo.box(holder, Vector3(1.2, 0.14, 1.0), Vector3(0, 0.07 + k * 0.15, 0), wood)
+				for k in rng.randi_range(2, 5):
+					var pl := Props.kenney("deco/palette", 1.0)
+					pl.position = Vector3(rng.randf_range(-0.04, 0.04), k * 0.15, 0)
+					pl.rotation.y = rng.randf_range(-0.08, 0.08)
+					holder.add_child(pl)
 			1:
 				var h := 0.0
-				for k in rng.randi_range(1, 3):
-					var s := rng.randf_range(0.5, 0.9)
-					var b := Geo.box(holder, Vector3(s, s * 0.8, s), Vector3(rng.randf_range(-0.1, 0.1), h + s * 0.4, 0), Geo.std(Color(0.7, 0.53, 0.34).darkened(rng.randf() * 0.2)))
-					b.rotation.y = rng.randf_range(-0.3, 0.3)
-					h += s * 0.8
+				for k in rng.randi_range(1, 4):
+					var c := Props.kenney("furniture/cardboardBoxClosed", rng.randf_range(2.4, 3.6))
+					c.position = Vector3(rng.randf_range(-0.08, 0.08), h, 0)
+					c.rotation.y = rng.randf_range(-0.4, 0.4)
+					holder.add_child(c)
+					h += Props.bounds(c).size.y
 			2:
-				var t := Geo.box(holder, Vector3(1.6, rng.randf_range(0.6, 1.3), 1.3), Vector3(0, 0.45, 0), tarp[rng.randi() % 3])
-				t.scale = Vector3(1, 1, 1)
+				var cols := ["deco/bidon_rouge", "deco/bidon_bleu", "deco/bidon_jaune"]
+				for k in rng.randi_range(2, 4):
+					var b := Props.kenney(cols[rng.randi() % 3], 1.0)
+					b.position = Vector3((k % 2) * 0.62, 0, (k / 2) * 0.62)
+					holder.add_child(b)
 			3:
-				Geo.cyl(holder, 0.32, 0.9, Vector3(0, 0.45, 0), Geo.std(Color(0.38, 0.42, 0.42), 0.7, 0.4))
-				Geo.cyl(holder, 0.32, 0.9, Vector3(0.68, 0.45, 0.1), Geo.std(Color(0.5, 0.3, 0.22), 0.7, 0.4))
+				holder.add_child(Props.kenney(["deco/bache_bleue", "deco/bache_verte"][rng.randi() % 2], rng.randf_range(0.9, 1.3)))
+			4:
+				var pl := Props.kenney("deco/palette", 1.0)
+				holder.add_child(pl)
+				for k in 2:
+					var c := Props.kenney("furniture/cardboardBoxOpen", 2.8)
+					c.position = Vector3(-0.3 + k * 0.6, 0.15, 0)
+					holder.add_child(c)
 		_junk.append(holder)
 	for mi: MeshInstance3D in find_children("*", "MeshInstance3D", true, false):
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON

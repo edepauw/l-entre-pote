@@ -11,6 +11,10 @@ static func kenney(path: String, scale: float) -> Node3D:
 	if not _scenes.has(path):
 		_scenes[path] = load("res://models/%s.glb" % path)
 	var inst: Node3D = (_scenes[path] as PackedScene).instantiate()
+	return _wrap(inst, scale)
+
+
+static func _wrap(inst: Node3D, scale: float) -> Node3D:
 	inst.scale = Vector3.ONE * scale
 	var holder := Node3D.new()
 	holder.add_child(inst)
@@ -19,6 +23,41 @@ static func kenney(path: String, scale: float) -> Node3D:
 	for mi: MeshInstance3D in holder.find_children("*", "MeshInstance3D", true, false):
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	return holder
+
+
+## A model made in Blender (tools/blender), kept at its authored origin. Glass and glowing
+## materials get their game-side settings.
+static func blend(path: String) -> Node3D:
+	if not _scenes.has(path):
+		_scenes[path] = load("res://models/%s.glb" % path)
+	var inst: Node3D = (_scenes[path] as PackedScene).instantiate()
+	for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		for i in mi.mesh.get_surface_count():
+			var src := mi.mesh.surface_get_material(i)
+			if src == null:
+				continue
+			match src.resource_name:
+				"vitre":
+					var g := StandardMaterial3D.new()
+					g.albedo_color = Color(0.85, 0.92, 1.0, 0.08)
+					g.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+					g.roughness = 0.02
+					g.metallic_specular = 1.0
+					mi.set_surface_override_material(i, g)
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				"plexi":
+					var g := StandardMaterial3D.new()
+					g.albedo_color = Color(0.9, 0.95, 1.0, 0.12)
+					g.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+					g.roughness = 0.03
+					mi.set_surface_override_material(i, g)
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				"carotte", "led", "fronton":
+					var e := (src as BaseMaterial3D).duplicate() as BaseMaterial3D
+					e.emission_energy_multiplier = 2.5
+					mi.set_surface_override_material(i, e)
+	return inst
 
 
 static func bounds(root: Node3D) -> AABB:
@@ -43,6 +82,7 @@ static func build(id: String) -> Node3D:
 		var n := Node3D.new()
 		match model.substr(5):
 			"comptoir": _comptoir(n)
+			"vitrine": _vitrine(n)
 			"grattage": _grattage(n)
 			"poing": _poing(n)
 			"billard": _billard(n)
@@ -104,43 +144,60 @@ static func _shadowed(n: Node3D) -> void:
 
 
 static func _comptoir(n: Node3D) -> void:
-	var wood := _m(Color(0.42, 0.24, 0.14))
-	var zinc := _m(Color(0.72, 0.72, 0.7), 0.35, 0.55)
-	Geo.box(n, Vector3(3.6, 1.0, 0.8), Vector3(0, 0.5, 0.05), wood)
-	Geo.box(n, Vector3(3.5, 0.08, 0.75), Vector3(0, 0.95, 0.07), _m(Color(0.3, 0.16, 0.09)))
-	Geo.box(n, Vector3(3.7, 0.06, 0.95), Vector3(0, 1.03, 0.05), zinc)
-	Geo.box(n, Vector3(3.6, 0.1, 0.1), Vector3(0, 0.12, 0.47), _m(Color(0.8, 0.65, 0.3), 0.3, 0.9))
-	for x in [-0.4, -0.15]:
-		Geo.cyl(n, 0.03, 0.45, Vector3(x, 1.28, -0.15), zinc)
-		Geo.sphere(n, 0.05, Vector3(x, 1.52, -0.15), _m(Color(0.15, 0.1, 0.08)))
-	var reg := kenney("arcade/cash-register", 0.75)
-	reg.position = Vector3(1.2, 1.06, -0.05)
+	n.add_child(blend("bar/comptoir"))
+	var reg := kenney("deco/caisse", 1.0)
+	reg.position = Vector3(1.15, 1.05, -0.1)
 	reg.rotation.y = PI
 	n.add_child(reg)
-	for i in 5:
-		var b := kenney(["food/wine-red", "food/soda-bottle", "food/wine-white"][i % 3], 0.5)
-		b.position = Vector3(-1.5 + i * 0.16, 1.06, -0.2)
-		n.add_child(b)
-	var g := kenney("food/glass", 0.5)
-	g.position = Vector3(0.4, 1.06, 0.15)
-	n.add_child(g)
-	_shadowed(n)
-	var sign := Geo.label(n, "TABAC", Vector3(0, 1.55, -0.32), 64, Color(1, 0.35, 0.25))
-	sign.pixel_size = 0.006
-	Geo.box(n, Vector3(0.9, 0.3, 0.04), Vector3(0, 1.55, -0.36), _m(Color(0.08, 0.1, 0.25)))
-	Geo.cyl(n, 0.02, 0.5, Vector3(-0.35, 1.3, -0.36), zinc)
-	Geo.cyl(n, 0.02, 0.5, Vector3(0.35, 1.3, -0.36), zinc)
+	for i in 4:
+		var bot := kenney(["food/wine-red", "food/soda-bottle", "food/wine-white"][i % 3], 0.6)
+		bot.position = Vector3(0.3 + i * 0.15, 1.05, -0.3)
+		n.add_child(bot)
+	for x in [-1.3, -1.1, 0.0]:
+		var g := kenney("food/glass", 0.5)
+		g.position = Vector3(x, 1.04, 0.2)
+		n.add_child(g)
+	# Three warm pendant lamps over the zinc.
+	var cord := _m(Color(0.05, 0.05, 0.05))
+	var shade := _m(Color(0.75, 0.55, 0.2), 0.3, 0.9)
+	for x in [-1.2, 0.0, 1.2]:
+		Geo.cyl(n, 0.006, 1.0, Vector3(x, 2.85, 0), cord)
+		var s := Geo.cyl(n, 0.2, 0.22, Vector3(x, 2.25, 0), shade, Vector3.ZERO, 0.05)
+		s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		Geo.sphere(n, 0.06, Vector3(x, 2.13, 0), _glow(Color(1, 0.8, 0.55), 6.0))
+		var sp := SpotLight3D.new()
+		sp.position = Vector3(x, 2.1, 0)
+		sp.rotation.x = -PI / 2
+		sp.light_color = Color(1, 0.78, 0.5)
+		sp.light_energy = 2.5
+		sp.spot_range = 3.5
+		sp.spot_angle = 50.0
+		sp.shadow_enabled = x == 0.0
+		n.add_child(sp)
+
+
+static func _vitrine(n: Node3D) -> void:
+	n.add_child(blend("bar/vitrine_tabac"))
+	var car := blend("bar/carotte")
+	car.position = Vector3(0, 2.55, 0)
+	n.add_child(car)
+	for side in [1.0, -1.0]:
+		var l := Geo.label(n, "TABAC", Vector3(0, 2.55, side * 0.1), 64, Color(1, 0.95, 0.85), 0.0 if side > 0 else PI, 0)
+		l.pixel_size = 0.0045
+		l.shaded = false
+	var glow := OmniLight3D.new()
+	glow.position = Vector3(0, 1.6, 0.6)
+	glow.light_color = Color(1, 0.85, 0.65)
+	glow.light_energy = 0.9
+	glow.omni_range = 2.6
+	n.add_child(glow)
 
 
 static func _grattage(n: Node3D) -> void:
-	Geo.box(n, Vector3(0.9, 1.0, 0.55), Vector3(0, 0.5, 0), _m(Color(0.12, 0.35, 0.6)))
-	Geo.box(n, Vector3(0.85, 0.8, 0.12), Vector3(0, 1.4, -0.18), _m(Color(0.95, 0.92, 0.85)), false, Vector3(-0.25, 0, 0))
-	var cols := [Color(1, 0.8, 0.2), Color(0.3, 0.85, 0.4), Color(1, 0.4, 0.5), Color(0.5, 0.6, 1)]
-	for i in 8:
-		Geo.box(n, Vector3(0.16, 0.22, 0.02), Vector3(-0.3 + (i % 4) * 0.2, 1.55 - (i / 4) * 0.3, -0.1 + (i / 4) * 0.07), _m(cols[i % 4]), false, Vector3(-0.25, 0, 0))
-	var l := Geo.label(n, "GRATTE-CIEL", Vector3(0, 0.75, 0.29), 34, Color(1, 0.9, 0.3))
-	l.pixel_size = 0.005
-	_shadowed(n)
+	n.add_child(blend("bar/grattage"))
+	var l := Geo.label(n, "GRATTE-CIEL", Vector3(0, 2.0, -0.11), 40, Color(0.25, 0.12, 0.02), 0.0, 0)
+	l.pixel_size = 0.004
+	l.shaded = false
 
 
 static func _poing(n: Node3D) -> void:

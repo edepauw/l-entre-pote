@@ -1,7 +1,8 @@
 class_name Avatar
 extends Node3D
 
-## A Kenney Mini Character with walk / idle animations and an optional name tag.
+## One of our characters, assembled by PoteGen from the kit (random or preset), with
+## walk / idle animations and an optional name tag.
 
 const SCALE := 2.6
 
@@ -12,8 +13,7 @@ var _hold := 0.0
 
 
 func setup(model_name: String, tag_text := "", tag_color := Color(1, 1, 1)) -> void:
-	var scene: PackedScene = load("res://models/chars/%s.glb" % model_name)
-	var inst := scene.instantiate() as Node3D
+	var inst := PoteGen.build(model_name)
 	inst.scale = Vector3.ONE * SCALE
 	add_child(inst)
 	for ap: AnimationPlayer in inst.find_children("*", "AnimationPlayer", true, false):

@@ -65,7 +65,7 @@ func _ready() -> void:
 	_page = VBoxContainer.new()
 	_page.add_theme_constant_override("separation", 12)
 	_card.add_child(_page)
-	_credit = UiTheme.label("Modèles 3D et bruits de pas : Kenney (kenney.nl, CC0)", 14, Color(1, 1, 1, 0.55))
+	_credit = UiTheme.label("Modèles maison + Kenney (CC0) · Bruits de pas : Kenney (CC0)", 14, Color(1, 1, 1, 0.55))
 	_credit.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	_credit.position = Vector2(16, -30)
 	_credit.size = Vector2(900, 20)
@@ -203,7 +203,8 @@ func _slider(text: String, value: float, cb: Callable) -> void:
 func show_credits() -> void:
 	_clear()
 	_page.add_child(UiTheme.label("Crédits", 32, UiTheme.GOLD, true))
-	var l := UiTheme.label("Conception et code : toi et Claude.\n\nModèles 3D : Kenney — Mini Characters, Mini Arcade, Furniture Kit, Food Kit (kenney.nl, licence CC0).\nBruits de pas : Kenney Impact Sounds (CC0).\nSons et musique : synthétisés dans le jeu.\nMoteur : Godot Engine.\n\nAucun client n'a été blessé pendant la fabrication de ce jeu. Ils sont juste tombés dans les pommes.", 17, UiTheme.CREAM)
+	var l := UiTheme.label("Conception et code : toi et Claude.\n\nPersonnages et décor du bar : faits maison dans Blender.
+Animations des personnages et autres modèles 3D : Kenney — Mini Characters, Mini Arcade, Furniture Kit, Food Kit (kenney.nl, licence CC0).\nBruits de pas : Kenney Impact Sounds (CC0).\nSons et musique : synthétisés dans le jeu.\nMoteur : Godot Engine.\n\nAucun client n'a été blessé pendant la fabrication de ce jeu. Ils sont juste tombés dans les pommes.", 17, UiTheme.CREAM)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.custom_minimum_size = Vector2(460, 0)
 	_page.add_child(l)
