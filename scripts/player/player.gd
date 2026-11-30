@@ -1,0 +1,289 @@
+class_name Player
+extends CharacterBody3D
+
+## The boss, seen through his own eyes. Aim with the crosshair and hold [E] to collect,
+## repair, clean, unpack, wake people up and kick troublemakers out.
+
+const REACH := 2.8
+const EYE := 1.68
+
+var world: World
+var avatar: Avatar
+var head: Node3D
+var camera: Camera3D
+var role := "patron"
+var input_enabled := true
+var focus: Node3D
+var focus_action := {}
+var hold_t := 0.0
+var holding := false
+var yaw := 0.0
+var pitch := 0.0
+var _step_t := 0.0
+var _bob := 0.0
+var _coins: Array = []
+
+
+func _ready() -> void:
+	collision_layer = Npc.LAYER_CHARS
+	collision_mask = Geo.LAYER_WORLD
+	floor_max_angle = deg_to_rad(50.0)
+	floor_snap_length = 0.4
+	var cs := CollisionShape3D.new()
+	var sh := CapsuleShape3D.new()
+	sh.radius = 0.32
+	sh.height = 1.75
+	cs.shape = sh
+	cs.position.y = 0.875
+	add_child(cs)
+	avatar = Avatar.new()
+	add_child(avatar)
+	avatar.setup("character-male-c", "", UiTheme.GOLD)
+	avatar.rotation.y = PI
+	for mi: MeshInstance3D in avatar.find_children("*", "MeshInstance3D", true, false):
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	head = Node3D.new()
+	head.position.y = EYE
+	add_child(head)
+	camera = Camera3D.new()
+	camera.fov = Settings.fov
+	camera.near = 0.05
+	camera.far = 250.0
+	head.add_child(camera)
+	camera.current = true
+
+
+func level() -> int:
+	return clampi(int(floor((global_position.y + 0.8) / Structure.LEVEL_H)), 0, 2)
+
+
+func look_at_point(p: Vector3) -> void:
+	var d := p - (global_position + Vector3(0, EYE, 0))
+	yaw = atan2(-d.x, -d.z)
+	pitch = atan2(d.y, Vector2(d.x, d.z).length())
+	_apply_look()
+
+
+func _apply_look() -> void:
+	pitch = clampf(pitch, deg_to_rad(-85.0), deg_to_rad(85.0))
+	rotation.y = yaw
+	head.rotation.x = pitch
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and input_enabled:
+		var m := event as InputEventMouseMotion
+		var s := Settings.sensitivity * 0.01
+		yaw -= m.relative.x * s
+		pitch -= m.relative.y * s
+		_apply_look()
+
+
+func aim_origin() -> Vector3:
+	return camera.global_position
+
+
+func aim_dir() -> Vector3:
+	return -camera.global_transform.basis.z
+
+
+func _physics_process(delta: float) -> void:
+	var dir := Vector3.ZERO
+	var can_move := input_enabled and not (world.hud and world.hud.blocks_movement())
+	if can_move:
+		var iv := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+		dir = (transform.basis * Vector3(iv.x, 0, iv.y))
+		dir.y = 0.0
+		dir = dir.normalized() * minf(iv.length(), 1.0)
+	var spd := 6.0 if Input.is_action_pressed("sprint") else 3.9
+	if holding:
+		spd *= 0.35
+	velocity.x = dir.x * spd
+	velocity.z = dir.z * spd
+	if is_on_floor():
+		velocity.y = -1.0
+		if can_move and Input.is_action_just_pressed("jump"):
+			velocity.y = 5.2
+	else:
+		velocity.y -= 16.0 * delta
+	move_and_slide()
+	if global_position.y < -5.0:
+		global_position = Vector3(World.DOOR_X, 0.5, 9.0)
+	var flat := Vector2(velocity.x, velocity.z).length()
+	if flat > 0.3 and is_on_floor():
+		_bob += delta * flat * 2.2
+		_step_t -= delta * flat
+		if _step_t <= 0.0:
+			_step_t = 1.7
+			Sfx.step("concrete", flat > 5.0)
+	else:
+		_bob = lerpf(_bob, roundf(_bob / PI) * PI, minf(1.0, delta * 6.0))
+	head.position.y = EYE + sin(_bob * 2.0) * 0.035
+	head.position.x = cos(_bob) * 0.02
+	avatar.locomote(flat)
+	_update_focus()
+	_update_hold(delta, can_move)
+	_update_coins(delta)
+
+
+# ---------------------------------------------------------------- aiming
+
+func _target_pos(n: Node3D, a: Dictionary) -> Vector3:
+	if a.has("pos"):
+		return a.pos + Vector3(0, 1.3, 0)
+	if n is Npc:
+		return (n as Npc).hold_pos() + Vector3(0, 0.2 if (n as Npc).ko else 1.2, 0)
+	if n is Placeable:
+		return n.global_position + Vector3(0, minf((n as Placeable).height, 1.6) * 0.6, 0)
+	if n is Parcel:
+		return n.global_position + Vector3(0, 0.5, 0)
+	if n is Mess:
+		return n.global_position + Vector3(0, 0.05, 0)
+	return n.global_position + Vector3(0, 1.3, 0)
+
+
+func _ray_hit(mask := Geo.LAYER_WORLD | Npc.LAYER_CHARS | Ragdoll.LAYER_RAG) -> Dictionary:
+	var o := aim_origin()
+	var q := PhysicsRayQueryParameters3D.create(o, o + aim_dir() * REACH * 1.4, mask)
+	q.exclude = [get_rid()]
+	return get_world_3d().direct_space_state.intersect_ray(q)
+
+
+func _update_focus() -> void:
+	if holding and focus and is_instance_valid(focus):
+		return
+	var o := aim_origin()
+	var fwd := aim_dir()
+	var hit := _ray_hit()
+	var wall := _ray_hit(Geo.LAYER_WORLD)
+	var hit_dist: float = o.distance_to(wall.position) if wall else INF
+	# Direct hit on a machine body or a person wins.
+	if hit and hit.collider:
+		var c: Object = hit.collider
+		var cand: Node = null
+		if c.has_meta("placeable"):
+			cand = c.get_meta("placeable")
+		elif c is Npc:
+			cand = c
+		elif c is RigidBody3D and (c as Node).get_parent() is Ragdoll:
+			for n in get_tree().get_nodes_in_group("npc"):
+				if n is Npc and n.ragdoll == (c as Node).get_parent():
+					cand = n
+		if cand and hit_dist < REACH + 0.3:
+			var a: Dictionary = cand.hold_action(self)
+			if not a.is_empty():
+				focus = cand
+				focus_action = a
+				return
+	var best: Node3D = null
+	var best_a := {}
+	var best_s := INF
+	for n in get_tree().get_nodes_in_group("holdable"):
+		if not n.is_inside_tree() or not n.is_visible_in_tree():
+			continue
+		var a: Dictionary = n.hold_action(self)
+		if a.is_empty():
+			continue
+		var p := _target_pos(n, a)
+		var to := p - o
+		var d := to.length()
+		var reach := REACH
+		if n is Placeable:
+			reach += maxf((n as Placeable).size.x, (n as Placeable).size.y) * 0.5
+		if d > reach or d > hit_dist + 0.8:
+			continue
+		var ang := fwd.angle_to(to)
+		var tol := 0.3 if n is Mess else 0.22
+		if n is Placeable:
+			tol = 0.4
+		if ang > tol + 0.25 / maxf(d, 0.5):
+			continue
+		var score := ang + d * 0.05
+		if score < best_s:
+			best_s = score
+			best = n
+			best_a = a
+	focus = best
+	focus_action = best_a
+
+
+func _update_hold(delta: float, can_move: bool) -> void:
+	var pressed := can_move and Input.is_action_pressed("interact")
+	if focus == null or not is_instance_valid(focus) or not focus.is_inside_tree() or not pressed:
+		_cancel_hold()
+		return
+	var a: Dictionary = focus.hold_action(self)
+	if a.is_empty() or a.job != focus_action.get("job", ""):
+		_cancel_hold()
+		return
+	if not holding:
+		holding = true
+		hold_t = 0.0
+		if focus.has_method("hold_begin"):
+			focus.hold_begin(self)
+	hold_t += delta
+	match a.job:
+		"clean":
+			if randf() < delta * 6.0:
+				Sfx.play("slide", randf_range(1.4, 1.9), -12.0)
+		"repair":
+			if randf() < delta * 7.0:
+				Sfx.play("click", randf_range(0.6, 1.3), -6.0)
+		"cash":
+			if randf() < delta * 9.0:
+				Sfx.play("coin", randf_range(1.2, 1.6), -16.0)
+	if hold_t >= float(a.time):
+		var f := focus
+		holding = false
+		hold_t = 0.0
+		f.hold_done(self, a)
+		_after_done(a)
+		focus = null
+
+
+func _after_done(a: Dictionary) -> void:
+	if a.job == "cash" and Game.tutorial_step == 3:
+		Game.tutorial_step = 4
+
+
+func _cancel_hold() -> void:
+	if holding and focus and is_instance_valid(focus) and focus.has_method("hold_cancel"):
+		focus.hold_cancel(self)
+	holding = false
+	hold_t = 0.0
+
+
+func hold_ratio() -> float:
+	if not holding or focus_action.is_empty():
+		return 0.0
+	return clampf(hold_t / float(focus_action.time), 0.0, 1.0)
+
+
+## Coins fly from a cash box into the boss's pocket with rising marimba notes.
+func collect_fx(from: Vector3, amount: int) -> void:
+	var n := clampi(3 + amount / 4, 3, 18)
+	for i in n:
+		var c := Geo.cyl(world, 0.05, 0.015, from + Vector3(randf_range(-0.2, 0.2), randf_range(0, 0.3), randf_range(-0.2, 0.2)), Geo.std(Color(1.0, 0.8, 0.25), 0.25, 0.9, Color(1, 0.7, 0.2), 0.4))
+		c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_coins.append({"node": c, "t": -i * 0.035, "from": c.global_position, "note": mini(i, 9), "mid": from + Vector3(randf_range(-0.6, 0.6), 0.8 + randf() * 0.6, randf_range(-0.6, 0.6))})
+
+
+func _update_coins(delta: float) -> void:
+	var keep := []
+	var to := camera.global_position + aim_dir() * 0.35 - camera.global_transform.basis.y * 0.25
+	for c in _coins:
+		var prev: float = c.t
+		c.t += delta * 2.4
+		var node: Node3D = c.node
+		if c.t >= 0.0 and prev < 0.0:
+			Sfx.note(c.note, -8.0)
+		var t := clampf(c.t, 0.0, 1.0)
+		var a: Vector3 = (c.from as Vector3).lerp(c.mid, t)
+		var b: Vector3 = (c.mid as Vector3).lerp(to, t)
+		node.global_position = a.lerp(b, t)
+		node.rotation.x += delta * 12.0
+		if c.t >= 1.0:
+			node.queue_free()
+		else:
+			keep.append(c)
+	_coins = keep

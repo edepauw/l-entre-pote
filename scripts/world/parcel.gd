@@ -1,0 +1,77 @@
+class_name Parcel
+extends Node3D
+
+## A delivered cardboard box waiting at the door. Hold to unpack it.
+
+signal unpacked(item_id: String, at: Vector3)
+
+var item_id := ""
+
+
+static func create(id: String) -> Parcel:
+	var p := Parcel.new()
+	p.item_id = id
+	p._build()
+	return p
+
+
+func _build() -> void:
+	var it: Dictionary = Catalog.item(item_id)
+	var big: bool = it.get("kind", "") == "attraction"
+	var s := 1.15 if big else 0.75
+	var tan := Geo.std(Color(0.72, 0.55, 0.36))
+	Geo.box(self, Vector3(s, s * 0.8, s), Vector3(0, s * 0.4, 0), tan)
+	Geo.box(self, Vector3(s * 0.2, s * 0.81, s * 1.01), Vector3(0, s * 0.4, 0), Geo.std(Color(0.85, 0.75, 0.5)))
+	var l := Geo.label(self, it.get("name", "?"), Vector3(0, s * 0.55, s * 0.5 + 0.01), 34, Color(0.2, 0.12, 0.08), 0.0, 0)
+	l.pixel_size = 0.0035
+	l.width = 300
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var arrow := Geo.label(self, "↑ HAUT ↑", Vector3(0, s * 0.2, s * 0.5 + 0.01), 26, Color(0.6, 0.15, 0.1), 0.0, 0)
+	arrow.pixel_size = 0.0035
+	for mi: MeshInstance3D in find_children("*", "MeshInstance3D", true, false):
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	add_to_group("holdable")
+	add_to_group("parcel")
+
+
+func hold_action(actor: Node) -> Dictionary:
+	var role: String = actor.get("role") if actor.get("role") != null else "patron"
+	if role != "patron":
+		return {}
+	return {"text": "Déballer : %s" % Catalog.item(item_id).get("name", "?"), "time": 1.3, "job": "parcel", "verb": "Déballage"}
+
+
+func hold_done(_actor: Node, _action: Dictionary) -> void:
+	remove_from_group("holdable")
+	remove_from_group("parcel")
+	Sfx.play_at("paper", global_position)
+	_burst()
+	unpacked.emit(item_id, global_position)
+	var tw := create_tween()
+	tw.tween_property(self, "scale", Vector3(1.3, 0.05, 1.3), 0.25).set_trans(Tween.TRANS_BACK)
+	tw.tween_callback(queue_free)
+
+
+func _burst() -> void:
+	var p := GPUParticles3D.new()
+	p.amount = 40
+	p.lifetime = 1.4
+	p.one_shot = true
+	p.explosiveness = 0.95
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3(0, 1, 0)
+	pm.spread = 70.0
+	pm.initial_velocity_min = 2.5
+	pm.initial_velocity_max = 5.0
+	pm.gravity = Vector3(0, -6, 0)
+	pm.angular_velocity_min = -400
+	pm.angular_velocity_max = 400
+	p.process_material = pm
+	var m := BoxMesh.new()
+	m.size = Vector3(0.06, 0.03, 0.09)
+	m.material = Geo.std(Color(0.97, 0.97, 0.94))
+	p.draw_pass_1 = m
+	p.position = global_position + Vector3(0, 0.6, 0)
+	get_parent().add_child(p)
+	p.emitting = true
+	get_tree().create_timer(2.0).timeout.connect(p.queue_free)
