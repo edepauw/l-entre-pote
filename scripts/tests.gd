@@ -15,7 +15,7 @@ static func run(main: Node, which: String) -> void:
 		if a.begins_with("--out="):
 			_out = a.substr(6)
 	Game.delete_save()
-	var list := [which] if which != "all" else ["start", "futs", "travaux", "deco", "marche", "plafond", "machines", "jeux", "ragdoll", "trouble", "build", "staff", "night", "phone"]
+	var list := [which] if which != "all" else ["salle", "start", "futs", "travaux", "deco", "marche", "plafond", "machines", "jeux", "besoins", "ragdoll", "trouble", "build", "staff", "night", "phone"]
 	for t in list:
 		print("== %s" % t)
 		match t:
@@ -40,6 +40,8 @@ static func run(main: Node, which: String) -> void:
 			"plafond": await _plafond()
 			"machines": await _machines()
 			"jeux": await _jeux()
+			"besoins": await _besoins()
+			"salle": await _salle()
 		if _main.world:
 			_main.teardown()
 			await wait(0.3)
@@ -63,7 +65,7 @@ static func _serve_pint(w: World, n: Npc) -> void:
 	if bar == null:
 		return
 	var pc2: Vector3 = n.global_position
-	eyes(w, Vector3(pc2.x, 0.1, -0.05), n.global_position + Vector3(0, 1.0, 0))
+	eyes(w, Vector3(pc2.x, 0.1, World.BAR_START.z - 1.05), n.global_position + Vector3(0, 1.0, 0))
 	await wait(0.3)
 	check(pl.focus == n and pl.focus_action.get("job", "") == "hint", "sans verre tiré, le client dit ce qu'il veut (%s)" % pl.focus_action.get("text", "rien"))
 	var tap: BarPoint = null
@@ -89,7 +91,7 @@ static func _serve_pint(w: World, n: Npc) -> void:
 	check(Game.glasses_clean == clean - 1, "un verre propre pris sur le tapis")
 	check(bar.keg_left(n.order) < keg - 0.5, "le fût a baissé (%.1f -> %.1f)" % [keg, bar.keg_left(n.order)])
 	check(absf(bar._pull[tap.index]) < 0.05, "le levier est revenu")
-	eyes(w, Vector3(pc2.x, 0.1, -0.05), n.global_position + Vector3(0, 1.0, 0))
+	eyes(w, Vector3(pc2.x, 0.1, World.BAR_START.z - 1.05), n.global_position + Vector3(0, 1.0, 0))
 	await wait(0.3)
 	check(pl.focus == n and pl.focus_action.get("job", "") == "give", "le patron sert le client (%s)" % pl.focus_action.get("text", "rien"))
 	Input.action_press("interact")
@@ -149,12 +151,21 @@ static func shot(tag: String) -> void:
 	_main.get_viewport().get_texture().get_image().save_png("%s_%s.png" % [_out, tag])
 
 
-static func _new_game() -> World:
+## A fresh game. Most tests want room to place machines: the three small zones around the
+## starting room are already cleared unless `small` asks for the real first day.
+static func _new_game(small := false) -> World:
 	Game.reset()
+	if not small:
+		Game.zones_cleared = ["z_arriere", "z_ouest", "z_atelier"]
 	await _main.start_world(false)
 	var w: World = _main.world
 	await wait(1.5)
 	return w
+
+
+## A point given relative to the zinc (where it stands on the first day).
+static func _bar(off: Vector3) -> Vector3:
+	return World.BAR_START + off
 
 
 ## Overview camera for screenshots (the game itself is first person).
@@ -465,7 +476,7 @@ static func _plafond() -> void:
 	ids.sort()
 	check(ids == ["cartons", "comptoir", "etagere", "mange_debout", "mange_debout"], "à l'arrivée : le bar, des cartons, 2 mange-debout (%s)" % ", ".join(ids))
 	check(absf(World.wall_h() - 3.2) < 0.01, "plafond bas au départ (%.1f m)" % World.wall_h())
-	eyes(w, Vector3(-6.5, 0.1, 10.5), Vector3(-12, 1.4, 1))
+	eyes(w, Vector3(-6.5, 0.1, 11.2), _bar(Vector3(0, 1.4, 0)))
 	await wait(0.8)
 	await shot("arrivee")
 	var cartons: Placeable = null
@@ -494,7 +505,7 @@ static func _plafond() -> void:
 	w.next_day()
 	await wait(1.0)
 	check(Game.ceiling == 1 and absf(World.wall_h() - 4.2) < 0.01, "plafond rehaussé à %.1f m" % World.wall_h())
-	eyes(w, Vector3(-6.5, 0.1, 10.5), Vector3(-12, 1.4, 1))
+	eyes(w, Vector3(-6.5, 0.1, 11.2), _bar(Vector3(0, 1.4, 0)))
 	await wait(0.8)
 	await shot("plafond_4m")
 	w.builder.open()
@@ -508,7 +519,7 @@ static func _plafond() -> void:
 static func _machines() -> void:
 	var w := await _new_game()
 	var hud: Hud = _main.hud
-	var spots := {"poing": Vector3(-4.0, 0, 3.0), "fletchettes": Vector3(-1.0, 0, 7.0), "babyfoot": Vector3(-4.0, 0, 7.5)}
+	var spots := {"poing": Vector3(-4.0, 0, 3.0), "fletchettes": Vector3(-1.0, 0, 7.0), "babyfoot": Vector3(-6.5, 0, 3.0)}
 	var ps := {}
 	for id in spots:
 		ps[id] = w.place_item(id, spots[id], 0.0, 0)
@@ -770,7 +781,7 @@ static func _start() -> void:
 	check(w.nav.navigation_mesh.get_polygon_count() > 50, "navmesh cuite (%d polygones)" % w.nav.navigation_mesh.get_polygon_count())
 	var parcels := w.get_tree().get_nodes_in_group("parcel")
 	check(parcels.size() == 1, "un colis devant la porte")
-	eyes(w, Vector3(-6.5, 0.1, 10.5), Vector3(-11, 1.0, 1))
+	eyes(w, Vector3(-6.5, 0.1, 11.2), _bar(Vector3(1, 1.0, 0)))
 	await wait(0.8)
 	await shot("start")
 	look(w, Vector3(-9, 0, 4), 18.0)
@@ -794,17 +805,18 @@ static func _start() -> void:
 	check(w.builder.placing == "poing", "déballage -> placement de la machine")
 	var err := w.builder.can_place(w.builder.ghost_size, Vector3(-4.0, 0, 1.0), 0.0, 0)
 	check(err == "", "emplacement libre accepté (%s)" % err)
-	var err2 := w.builder.can_place(w.builder.ghost_size, Vector3(-12.0, 0, 1.0), 0.0, 0)
+	var err2 := w.builder.can_place(w.builder.ghost_size, _bar(Vector3.ZERO), 0.0, 0)
 	check(err2 != "", "emplacement sur le comptoir refusé (%s)" % err2)
 	w.builder.cancel_place()
 	Game.stock.erase("poing")
 	w.place_item("poing", Vector3(-4.0, 0, 1.0), 0.0, 0)
 	await wait(0.5)
 	# There is room to stand behind the counter, between the zinc and the bottle shelves.
-	eyes(w, Vector3(-12.0, 0.1, -0.05), Vector3(-12.0, 1.0, 3.0))
+	var behind := _bar(Vector3(0, 0.1, -1.05))
+	eyes(w, behind, _bar(Vector3(0, 1.0, 2.0)))
 	await wait(0.6)
 	var bp := w.player.global_position
-	check(absf(bp.z + 0.05) < 0.15 and absf(bp.x + 12.0) < 0.15, "on tient derrière le comptoir (%s)" % bp.snapped(Vector3.ONE * 0.01))
+	check(absf(bp.z - behind.z) < 0.15 and absf(bp.x - behind.x) < 0.15, "on tient derrière le comptoir (%s)" % bp.snapped(Vector3.ONE * 0.01))
 	w.toggle_open()
 	check(Game.is_open, "pancarte ouverte")
 	w.fast_forward = 4.0
@@ -814,7 +826,7 @@ static func _start() -> void:
 		await wait(0.5)
 		# The boss serves whoever waits at the bar, through the real aim + hold path once.
 		for n in w.npc_root.get_children():
-			if n is Npc and n.state == "commande":
+			if is_instance_valid(n) and n is Npc and n.state == "commande":
 				if not served:
 					served = true
 					await _serve_pint(w, n)
@@ -834,7 +846,7 @@ static func _start() -> void:
 	for p in w.attractions():
 		cash += p.cash
 	check(cash > 0, "les machines ont encaissé (%s)" % Game.fmt(cash))
-	eyes(w, Vector3(-9, 0.1, 7.5), Vector3(-12, 1.0, 0.5))
+	eyes(w, _bar(Vector3(2.5, 0.1, 3.0)), _bar(Vector3(0, 1.0, -0.5)))
 	await wait(0.5)
 	await shot("clients")
 	# Collect from the counter like the boss would.
@@ -860,11 +872,144 @@ static func _spawn(w: World, pos: Vector3, trouble := false) -> Npc:
 	return n
 
 
+## The first day: a small room by the door, the zinc facing it, the rest of the hangar
+## to clear zone by zone. A few bulbs, warm and low.
+static func _salle() -> void:
+	var w := await _new_game(true)
+	var area := w._open_grid(w.closed_zones()).size() * World.CELL * World.CELL
+	check(area > 40.0 and area < 65.0, "petite salle de départ (%.0f m²)" % area)
+	var bar: Placeable = null
+	for p in w.placed_root.get_children():
+		if p is Placeable and p.id == "comptoir":
+			bar = p
+	check(bar != null and not w.in_clutter(bar.global_position), "le zinc est dans la salle")
+	await wait(1.0)
+	var map := w.get_world_3d().navigation_map
+	var to: Vector3 = bar.slot_world(1)[0]
+	var path := NavigationServer3D.map_get_path(map, Vector3(World.DOOR_X, 0, World.HALF_Z - 1.0), to, true)
+	check(path.size() > 0 and Vector2(path[-1].x - to.x, path[-1].z - to.z).length() < 0.6, "on va de la porte au zinc")
+	check(w.get_tree().get_nodes_in_group("clutter").size() == Catalog.ZONES.size(), "%d zones à déblayer" % Catalog.ZONES.size())
+	check(w.builder.can_place(Vector2(1, 1), Vector3(-6.5, 0, 2.0), 0.0, 0) != "", "l'arrière-boutique est encombrée")
+	check(w.builder.can_place(Vector2(1, 1), Vector3(-3.6, 0, 11.0), 0.0, 0) == "", "on peut poser une machine dans la salle")
+	var bulbs := w.zone_walls.get_children().filter(func(n: Node) -> bool: return n is SpotLight3D).size()
+	check(bulbs >= 2 and bulbs <= 4, "quelques ampoules seulement (%d)" % bulbs)
+	eyes(w, Vector3(-6.5, 0.1, 11.4), _bar(Vector3(0, 1.2, 0)))
+	await wait(4.0)
+	_main._resume()
+	await shot("salle_jour")
+	Game.minutes = 22.5 * 60.0
+	await wait(2.0)
+	_main._resume()
+	await shot("salle_nuit")
+	eyes(w, Vector3(-9.9, 0.1, 11.5), Vector3(-3.5, 1.1, 7.0))
+	await wait(1.5)
+	_main._resume()
+	await shot("salle_coin")
+	Game.works.append("z_arriere")
+	w.next_day()
+	await wait(1.5)
+	var area2 := w._open_grid(w.closed_zones()).size() * World.CELL * World.CELL
+	check(area2 > area + 50.0, "l'arrière-boutique agrandit la salle (%.0f m²)" % area2)
+
+
+## Client needs: thirst, boredom, then from rank 1 the toilets and hunger.
+static func _besoins() -> void:
+	var m := ClientMind.create(4)
+	check(m.has("soif") and m.has("ennui") and m.has("vessie") and m.has("faim"), "jour 4 : soif, ennui, envie pressante, faim")
+	check(not ClientMind.create(3).has("vessie") and not ClientMind.create(3).has("faim"), "jours 1 à 3 : ni envie pressante ni faim")
+	m.needs.soif = 10.0
+	m.tick(10.0, "")
+	check(absf(m.value("soif") - 10.0 - float(Catalog.NEEDS.soif.rate) * 10.0) < 0.01, "la soif monte avec le temps (%.1f)" % m.value("soif"))
+	m.needs.vessie = 95.0
+	check(m.score(Catalog.item("toilettes")) > m.score(Catalog.item("billard")), "envie pressante : les toilettes passent avant le billard")
+	m.needs.vessie = 5.0
+	check(m.score(Catalog.item("toilettes")) < 0.01, "sans envie, personne ne va aux toilettes")
+	m.drank("blonde")
+	check(m.value("vessie") >= 35.0 and m.value("soif") < 1.0, "une blonde désaltère et remplit la vessie")
+	m.needs.faim = 90.0
+	m.used(Catalog.item("distrib_snack"))
+	check(m.value("faim") < 40.0, "un paquet de chips cale la faim (%.0f)" % m.value("faim"))
+	var lost := m.tick(1000.0, "")
+	check(m.lost <= ClientMind.MAX_PENALTY + 0.01 and lost > 0.0, "les besoins coûtent de la satisfaction, avec un plafond (%.1f)" % m.lost)
+
+	var w := await _new_game()
+	var tonton := func() -> bool: return Game.messages.any(func(x: Dictionary) -> bool: return x.from == "Tonton Roger" and "toilettes" in x.text)
+	Game.add_reputation(70.0)
+	check(Game.level >= 1 and not tonton.call(), "rang 1 le premier soir : Tonton ne parle pas encore des toilettes")
+	Game.day = 2
+	Game.end_night()
+	check(Game.day == 3 and Game.needs_intro and tonton.call(), "matin du jour 3 : Tonton Roger prévient pour les toilettes")
+	Game.day = 4
+	Game.set_open(true)
+	var n := _spawn(w, Vector3(-4, 0.1, 10.5))
+	check(n.mind != null and n.mind.has("vessie"), "le client a des besoins")
+	n.mind.needs.vessie = 80.0
+	n.mind.needs.soif = 0.0
+	n.mind.needs.faim = 0.0
+	n.state = "wander"
+	await wait(1.3)
+	check(n.need_bubble.visible and n.need_bubble.need() == "vessie", "bulle toilettes au-dessus de sa tête")
+	n.state = "test"
+	n.global_position = Vector3(-4.5, 0.1, 9.0)
+	eyes(w, Vector3(-4.5, 1.9, 11.6), Vector3(-4.5, 1.6, 8.0))
+	await wait(0.3)
+	await shot("bulle")
+	n.mind.needs.vessie = 100.0
+	n.state = "choose"
+	for i in 12:
+		await wait(0.25)
+		if not is_instance_valid(n) or n.state == "leave":
+			break
+	check(not is_instance_valid(n) or n.state == "leave", "jauge pleine sans toilettes : il rentre chez lui")
+	check(int(Game.tonight.complaints.get("toilettes", 0)) >= 1, "plainte : pas de toilettes")
+
+	var wc := w.place_item("toilettes", Vector3(-3.0, 0, 6.5), 0.0, 0)
+	await wait(1.0)
+	var c := _spawn(w, Vector3(-4.2, 0.1, 10.8))
+	c.mind.needs.vessie = 95.0
+	c.mind.needs.soif = 0.0
+	c.state = "choose"
+	await wait(0.4)
+	check(c.target == wc, "envie pressante : il file aux toilettes (%s)" % (c.target.id if c.target else "rien"))
+	eyes(w, Vector3(-3.0, 0.1, 10.5), Vector3(-3.0, 0.8, 6.5))
+	for i in 80:
+		await wait(0.25)
+		if c.mind.value("vessie") < 20.0:
+			break
+	await shot("toilettes")
+	check(c.mind.value("vessie") < 20.0, "soulagé (%.0f)" % c.mind.value("vessie"))
+	check(wc.wear > 0.0, "les toilettes se salissent (%.0f %%)" % wc.wear)
+	check(c.visits == 0, "le petit coin ne compte pas comme une partie")
+	wc.wear = 80.0
+	wc._refresh()
+	check(wc._alert.visible and wc._alert.text == "C'EST SALE", "les toilettes sales se voient")
+	var a := wc.hold_action(w.player)
+	check(a.get("job", "") == "clean", "le patron peut nettoyer les toilettes (%s)" % a.get("text", "rien"))
+	wc.hold_done(w.player, a)
+	check(wc.wear == 0.0, "toilettes propres")
+	if is_instance_valid(c) and c.state != "leave":
+		var info := c.hold_action(w.player)
+		check(info.get("job", "") == "info" and c.display_name in str(info.get("text", "")), "fiche client : %s" % info.get("text", "rien"))
+	var vend := w.place_item("distrib_snack", Vector3(1.0, 0, 6.5), 0.0, 0)
+	await wait(1.0)
+	var h := _spawn(w, Vector3(-1, 0.1, 9))
+	h.mind.needs.faim = 95.0
+	h.mind.needs.vessie = 0.0
+	h.mind.needs.soif = 0.0
+	h.state = "choose"
+	await wait(0.4)
+	check(h.target == vend, "affamé : il va au distributeur de snacks (%s)" % (h.target.id if h.target else "rien"))
+	Game.tonight.complaints = {"toilettes": 3, "faim": 2}
+	Game.tonight.clients = 5
+	Game._night_reviews()
+	check(float(Game.grades.get("confort", 5.0)) <= 2.0, "avis : confort mal noté sans toilettes ni snacks (%.1f)" % float(Game.grades.get("confort", 0.0)))
+
+
 static func _ragdoll() -> void:
 	var w := await _new_game()
-	var n := _spawn(w, Vector3(-9, 0.1, 6))
+	var n := _spawn(w, Vector3(-1, 0.1, 6))
 	await wait(0.8)
-	eyes(w, Vector3(-9, 0.1, 9), Vector3(-9, 0.8, 6))
+	eyes(w, Vector3(-1, 0.1, 9), Vector3(-1, 0.8, 6))
 	n.knock_out(Vector3(3.0, 2.5, 0.5), null)
 	await wait(0.15)
 	await shot("ragdoll_fall")
@@ -877,7 +1022,7 @@ static func _ragdoll() -> void:
 	var head := skel.global_transform * skel.get_bone_global_pose(skel.find_bone("head"))
 	check(head.origin.y < 1.2, "la tête est tombée (y=%.2f)" % head.origin.y)
 	await shot("ragdoll")
-	eyes(w, Vector3(-9, 0.1, 6) + Vector3(0, 0, 1.0).rotated(Vector3.UP, 0.0) + (n.ragdoll.center() - Vector3(-9, 0, 6)) * Vector3(1, 0, 1), n.ragdoll.center())
+	eyes(w, Vector3(-1, 0.1, 6) + Vector3(0, 0, 1.0) + (n.ragdoll.center() - Vector3(-1, 0, 6)) * Vector3(1, 0, 1), n.ragdoll.center())
 	await wait(0.3)
 	check(w.player.focus == n, "le réticule vise le client KO")
 	var a := n.hold_action(w.player)
@@ -942,10 +1087,15 @@ static func _build() -> void:
 	check(st.is_deck(1, -16, 9), "mezzanine posée")
 	w.builder.set_tool("stairs")
 	w.builder._stair_rot = 3
-	w.builder._apply_tool(Vector3(-8.5, 0, 8.5), Vector3(-8.5, 0, 8.5))
+	# The stairs go where the west standing table stands, between the zinc and the door.
+	for p in w.placed_root.get_children():
+		if p is Placeable and p.id == "mange_debout" and p.global_position.x < -8.0:
+			p.queue_free()
+	await wait(0.2)
+	w.builder._apply_tool(Vector3(-8.5, 0, 10.5), Vector3(-8.5, 0, 10.5))
 	check(st.stairs.size() == 1, "escalier posé (%d)" % st.stairs.size())
 	w.builder.set_tool("wall:mur")
-	w.builder._apply_tool(Vector3(-3, 0, 6), Vector3(3, 0, 6))
+	w.builder._apply_tool(Vector3(-3, 0, 4), Vector3(3, 0, 4))
 	check(st.walls.size() >= 6, "mur posé")
 	w.builder.close()
 	await wait(2.5)
@@ -988,7 +1138,7 @@ static func _night() -> void:
 	for i in 400:
 		await wait(0.25)
 		if Game.minutes > 22.5 * 60.0 and i % 40 == 0:
-			eyes(w, Vector3(-6.5, 0.1, 9.5), Vector3(-11, 1.2, 1))
+			eyes(w, Vector3(-6.5, 0.1, 11.2), _bar(Vector3(1, 1.2, 0)))
 		if not report.is_empty():
 			break
 	await shot("night")
@@ -1012,7 +1162,7 @@ static func _night() -> void:
 static func _phone() -> void:
 	var w := await _new_game()
 	var ph: Phone = _main.hud.phone
-	eyes(w, Vector3(-7, 0.1, 8), Vector3(-12, 1.0, 0.5))
+	eyes(w, Vector3(-6.5, 0.1, 11.2), _bar(Vector3(0, 1.0, -0.5)))
 	await wait(0.3)
 	await shot("hud")
 	Game.notify("Maman", "T'as mangé ? Pas que des chips hein.")
@@ -1097,6 +1247,7 @@ static func _gallery() -> void:
 
 static func _staff() -> void:
 	Game.reset()
+	Game.zones_cleared = ["z_arriere", "z_ouest", "z_atelier"]
 	Game.staff = ["caisse", "menage", "maintenance", "securite"]
 	await _main.start_world(false)
 	var w: World = _main.world
@@ -1119,7 +1270,7 @@ static func _staff() -> void:
 	check(counter.cash == 0 and Game.money >= money + 40, "Sophie Nances a ramassé la caisse")
 	check(not poing.broken, "Gégé Laclé a réparé la machine")
 	check(w.get_tree().get_nodes_in_group("mess").is_empty(), "Serge Pillière a nettoyé")
-	var t := _spawn(w, Vector3(-6, 0.1, 6), true)
+	var t := _spawn(w, Vector3(-3, 0.1, 10), true)
 	t.knock_out(Vector3(1, 1, 0), null)
 	for i in 60:
 		await wait(0.25)

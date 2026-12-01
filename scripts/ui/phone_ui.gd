@@ -491,9 +491,14 @@ func _shop() -> void:
 
 
 func _stats(it: Dictionary) -> String:
+	if it.get("need_only", false):
+		return "Répond à : %s · %d place%s · se salit vite" % [Catalog.needs_text(it), it.slots, "s" if it.slots > 1 else ""]
 	if it.kind == "attraction":
 		var stars := "★".repeat(Catalog.popularity(it)) + "☆".repeat(5 - Catalog.popularity(it))
-		return "%s la partie · popularité %s · %d place%s · usure %s" % [Game.fmt(it.earn), stars, it.slots, "s" if it.slots > 1 else "", Catalog.wear_label(it)]
+		var line := "%s la partie · popularité %s · %d place%s · usure %s" % [Game.fmt(it.earn), stars, it.slots, "s" if it.slots > 1 else "", Catalog.wear_label(it)]
+		if it.has("serves"):
+			line += " · calme : %s" % Catalog.needs_text(it)
+		return line
 	return "Ambiance +%s · %.1f × %.1f m" % [str(it.get("ambiance", 1.0)), it.get("size", Vector2.ONE).x, it.get("size", Vector2.ONE).y]
 
 
@@ -898,6 +903,17 @@ func _avis() -> void:
 		c.draw_string(font(), Vector2(112, 72), "%d avis" % Game.reviews.size(), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.5, 0.5, 0.53)))
 	head.custom_minimum_size = Vector2(0, 84)
 	top.add_child(head)
+	# Live: what tonight's clients grumble about, most frequent first.
+	var cp: Dictionary = Game.tonight.get("complaints", {})
+	if not cp.is_empty():
+		var keys := cp.keys()
+		keys.sort_custom(func(a: String, b: String) -> bool: return int(cp[a]) > int(cp[b]))
+		var parts := []
+		for k in keys.slice(0, 3):
+			parts.append("%s (%d)" % [Catalog.COMPLAINT_LABELS.get(k, k), int(cp[k])])
+		var live := _card(v)
+		live.add_child(lbl("Ce soir, ça râle sur…", 19, Color(0.1, 0.1, 0.12), true))
+		live.add_child(lbl(", ".join(parts), 17, Color(0.75, 0.25, 0.2), false, true))
 	# What last night's clients thought, by topic, and what to work on.
 	if not Game.grades.is_empty():
 		var gc := _card(v)
@@ -915,7 +931,8 @@ func _avis() -> void:
 		var tips := {"deco": "un coup de papier peint et un vrai sol ([B] puis Sols / Papier peint), des plantes, des lampes",
 			"proprete": "ramasser les verres, laver à la plonge, nettoyer les flaques (ou embaucher Serge)",
 			"amusement": "plus de jeux et de machines sur Le Bon Coup",
-			"service": "servir vite au comptoir et ne jamais tomber à court de fût"}
+			"service": "servir vite au comptoir et ne jamais tomber à court de fût",
+			"confort": "des toilettes propres et de quoi grignoter (Le Bon Coup)"}
 		gc.add_child(lbl("À améliorer : %s." % tips[worst], 16, Color(0.75, 0.25, 0.2), false, true))
 		v.add_child(lbl("Plus ton rang monte, plus les clients deviennent exigeants.", 15, Color(0.45, 0.45, 0.48), false, true))
 	var rank := _card(v)
@@ -1060,7 +1077,7 @@ func _draw_plan(c: Control) -> void:
 	var door: Vector2 = to.call(World.DOOR_X, hz)
 	c.draw_rect(Rect2(door - Vector2(World.DOOR_W * 0.5 * k, 3), Vector2(World.DOOR_W * k, 6)), Color.WHITE)
 	c.draw_string(font(true), door + Vector2(-40, 26), "Entrée", HORIZONTAL_ALIGNMENT_CENTER, 80, 14, Color(0.3, 0.3, 0.33))
-	var bar: Vector2 = to.call(-12.0, 1.0)
+	var bar: Vector2 = to.call(World.BAR_START.x, World.BAR_START.z)
 	c.draw_circle(bar, 9, Color(0.9, 0.3, 0.2))
 	c.draw_string(font(true), bar + Vector2(14, 6), "Le zinc", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.15, 0.3, 0.15))
 

@@ -210,7 +210,8 @@ func _update_focus() -> void:
 		if not n.is_inside_tree() or not n.is_visible_in_tree():
 			continue
 		var a: Dictionary = n.hold_action(self)
-		if a.is_empty():
+		# A client's card only shows when you look right at him, never over a machine.
+		if a.is_empty() or a.job == "info":
 			continue
 		var p := _target_pos(n, a)
 		var to := p - o
@@ -241,7 +242,7 @@ func _update_hold(delta: float, can_move: bool) -> void:
 		_cancel_hold()
 		return
 	var a: Dictionary = focus.hold_action(self)
-	if a.is_empty() or a.job != focus_action.get("job", "") or a.job == "hint":
+	if a.is_empty() or a.job != focus_action.get("job", "") or a.job in ["hint", "info"]:
 		_cancel_hold()
 		return
 	if a.job == "pour":

@@ -95,6 +95,18 @@ static func build(id: String) -> Node3D:
 			"disco": _disco(n)
 		return n
 	var m := kenney(model, it.get("scale", 2.4))
+	if it.has("label"):
+		# Same cabinet as another machine: a lit sign on top tells them apart.
+		var bb := bounds(m)
+		var sign := Label3D.new()
+		sign.text = it.label
+		sign.font_size = 96
+		sign.outline_size = 18
+		sign.pixel_size = 0.0016
+		sign.modulate = Color(1.0, 0.85, 0.3)
+		sign.outline_modulate = Color(0.45, 0.15, 0.05)
+		sign.position = Vector3(0, bb.end.y + 0.2, bb.end.z * 0.5)
+		m.add_child(sign)
 	if id == "pince":
 		m.rotation.y = PI
 		var w := Node3D.new()

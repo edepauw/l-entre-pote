@@ -301,7 +301,7 @@ func _update_prompt() -> void:
 		_prompt_bad = not world.builder.info_ok
 	elif p.focus and is_instance_valid(p.focus) and not p.focus_action.is_empty() and not blocks_movement():
 		var job: String = p.focus_action.get("job", "")
-		if job == "hint":
+		if job in ["hint", "info"]:
 			_prompt_text = p.focus_action.text
 		elif job == "pour" and p.holding:
 			_prompt_key = "E"

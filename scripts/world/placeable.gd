@@ -186,7 +186,7 @@ func _refresh() -> void:
 		_coins.remove_child(c)
 		c.queue_free()
 	if broken:
-		_alert.text = "EN PANNE"
+		_alert.text = data.get("alert_broken", "EN PANNE")
 		_alert.modulate = UiTheme.BAD
 		_alert.visible = true
 	elif is_full():
@@ -194,7 +194,7 @@ func _refresh() -> void:
 		_alert.modulate = UiTheme.GOLD
 		_alert.visible = true
 	elif wear > 70.0:
-		_alert.text = "ça grince…"
+		_alert.text = data.get("alert_wear", "ça grince…")
 		_alert.modulate = Color(1, 0.75, 0.4)
 		_alert.visible = true
 	else:
@@ -248,6 +248,13 @@ func hold_action(actor: Node) -> Dictionary:
 	if not is_attraction():
 		return {}
 	var role: String = actor.get("role") if actor.get("role") != null else "patron"
+	# Toilets get dirty rather than worn: the cleaner looks after them, mop in hand.
+	if data.get("upkeep", "") == "menage":
+		if broken and role in ["patron", "maintenance", "menage"]:
+			return {"text": "Déboucher %s" % data.name, "time": 2.4, "job": "repair", "verb": "Débouchage"}
+		if wear > 45.0 and role in ["patron", "menage"]:
+			return {"text": "Nettoyer %s" % data.name, "time": 1.6, "job": "clean", "verb": "Nettoyage"}
+		return {}
 	if broken and role in ["patron", "maintenance"]:
 		return {"text": "Réparer %s" % data.name, "time": 2.4, "job": "repair", "verb": "Réparation"}
 	if role == "patron" and not broken and Catalog.GAMES.has(id):
@@ -299,6 +306,10 @@ func hold_done(actor: Node, action: Dictionary) -> void:
 			broken = false
 			wear = 0.0
 			Sfx.play_at("unlock", global_position)
+		"clean":
+			wear = 0.0
+			Game.tonight.cleaned = int(Game.tonight.get("cleaned", 0)) + 1
+			Sfx.play_at("sparkle", global_position)
 	_refresh()
 
 

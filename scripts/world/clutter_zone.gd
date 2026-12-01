@@ -9,6 +9,7 @@ var zid := ""
 var zname := ""
 var rect := Rect2()
 var cost := 0
+var sign_at: Array = []
 var _junk: Array[Node3D] = []
 var _sign: Node3D
 var _blocker: StaticBody3D
@@ -20,6 +21,7 @@ static func create(z: Dictionary) -> ClutterZone:
 	c.zname = z.name
 	c.rect = z.rect
 	c.cost = z.cost
+	c.sign_at = z.get("sign", [])
 	c._build()
 	return c
 
@@ -85,7 +87,10 @@ func _build() -> void:
 func _place_sign() -> void:
 	# Sign on the side of the zone that faces the open area (south or west).
 	var p := Vector3(rect.get_center().x, 0, rect.end.y + 0.35)
-	if rect.position.y > -3.0:
+	if sign_at.size() == 2:
+		p = sign_at[0]
+		_sign.rotation.y = float(sign_at[1])
+	elif rect.position.y > -3.0:
 		p = Vector3(rect.position.x - 0.35, 0, rect.get_center().y)
 		_sign.rotation.y = -PI / 2
 	_sign.position = p

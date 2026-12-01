@@ -45,12 +45,24 @@ var _last_pos := Vector3.ZERO
 var _dest := Vector3.ZERO
 var _has_dest := false
 var _look := Vector3.ZERO
+## Needs of a client (thirst, boredom, bladder, hunger); null for staff and troublemakers.
+var mind: ClientMind
+var _mind_t := 0.0
+## Icon of the most pressing need over a gauge; full and he goes home.
+var need_bubble: NeedBubble
+## Bar-wide limit on thought bubbles, so the room doesn't turn into a comic strip.
+static var _last_thought_ms := -100000
+const THOUGHT_GAP_MS := 2500
+## What a need that can't be answered is called in tonight's complaints.
+const NEED_COMPLAINT := {"vessie": "toilettes", "faim": "faim", "soif": "soif", "ennui": "attente"}
 
 
 func setup(w: World, model: String, nm: String, trouble := false) -> void:
 	world = w
 	display_name = nm
 	is_trouble = trouble
+	mind = null if trouble else ClientMind.create(Game.day)
+	_mind_t = randf()
 	collision_layer = LAYER_CHARS
 	collision_mask = Geo.LAYER_WORLD
 	var cs := CollisionShape3D.new()
@@ -88,6 +100,12 @@ func setup(w: World, model: String, nm: String, trouble := false) -> void:
 	_bubble.width = 420
 	_bubble.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(_bubble)
+	if mind:
+		need_bubble = NeedBubble.new()
+		# Between the name tag and what he says, which moves up to make room.
+		need_bubble.position.y = 2.52
+		add_child(need_bubble)
+		_bubble.position.y = 2.8
 	max_visits = randi_range(2, 4)
 	speed = randf_range(2.0, 2.6)
 	trouble_cd = randf_range(10.0, 22.0)
@@ -258,6 +276,8 @@ func _think(delta: float) -> void:
 				_depart()
 		"trouble":
 			_trouble_tick(delta)
+	if mind:
+		_mind_tick(delta)
 	if is_trouble and state in ["choose", "wander", "use", "go"] and Game.is_open:
 		trouble_cd -= delta
 		if trouble_cd <= 0.0:
@@ -266,6 +286,58 @@ func _think(delta: float) -> void:
 		_end_defi()
 	if not Game.is_open and state in ["choose", "wander"]:
 		_leave()
+
+
+## Needs rise once a second. A pressing need costs satisfaction and shows as a thought;
+## one that can't wait sends the client to what answers it, or home with a complaint.
+func _mind_tick(delta: float) -> void:
+	if state in ["leave", "test", "trouble"] or role != "client":
+		return
+	_mind_t -= delta
+	if _mind_t > 0.0:
+		return
+	_mind_t += 1.0
+	var activity := ""
+	if state == "wander":
+		activity = "idle"
+	elif state == "use" and target and is_instance_valid(target) and not target.data.get("need_only", false):
+		activity = "play"
+	sat -= mind.tick(1.0, activity)
+	var shown := mind.shown()
+	need_bubble.show_need(shown, mind.urgency(shown))
+	if shown != "" and mind.full(shown) and not (state == "use" and _on_the_way_to(shown)):
+		# The gauge is full: he has had enough and goes home.
+		_think_aloud(shown, "none", true)
+		Game.complain(NEED_COMPLAINT[shown])
+		sat -= 8.0
+		_leave()
+		return
+	var n := mind.new_warning()
+	if n != "":
+		_think_aloud(n, "warn")
+	for need in ["vessie", "faim"]:
+		if not mind.critical(need) or _on_the_way_to(need) or not world.answers(need):
+			continue
+		# It can't wait: put the glass down, stop strolling and go.
+		if state == "boire":
+			_finish_drinking()
+		elif state == "wander":
+			state = "choose"
+
+
+func _on_the_way_to(need: String) -> bool:
+	return state in ["go", "use"] and target and is_instance_valid(target) and target.data.get("serves", {}).has(need)
+
+
+func _think_aloud(need: String, kind: String, force := false) -> void:
+	var now := Time.get_ticks_msec()
+	if not force and now - _last_thought_ms < THOUGHT_GAP_MS:
+		return
+	if state in ["commande", "defi"]:
+		return
+	_last_thought_ms = now
+	var lines: Array = Catalog.THOUGHTS[need][kind]
+	say(lines[randi() % lines.size()], Color(0.75, 0.88, 1.0) if kind == "warn" else Color(1, 0.75, 0.55))
 
 
 ## A nice room makes people stay for more rounds; a grim one sends them home early.
@@ -348,8 +420,11 @@ func _choose() -> void:
 		if i < 0:
 			continue
 		var d := global_position.distance_to(p.global_position)
-		var w := float(p.data.get("fun", 1.0)) * randf_range(0.6, 1.4) / (1.0 + d / 12.0)
-		if visits == 0 and p.id == "comptoir":
+		var base := mind.score(p.data) if mind else float(p.data.get("fun", 1.0))
+		if base <= 0.01:
+			continue
+		var w := base * randf_range(0.6, 1.4) / (1.0 + d / 12.0)
+		if mind == null and visits == 0 and p.id == "comptoir":
 			w *= 3.0
 		if p.is_full():
 			w *= 0.5
@@ -367,7 +442,9 @@ func _choose() -> void:
 			best = p
 	if best == null:
 		waits += 1
-		if waits > 3:
+		if mind:
+			mind.change("ennui", 12.0)
+		if (mind and mind.critical("ennui")) or (mind == null and waits > 3) or waits > 8:
 			_grumble("attente")
 			sat -= 8.0
 			_leave()
@@ -444,6 +521,8 @@ func receive(g: Dictionary) -> bool:
 		sat -= 3.0
 		return false
 	var q: String = g.get("quality", "bien")
+	if mind:
+		mind.drank(order)
 	Game.tonight.served = int(Game.tonight.get("served", 0)) + 1
 	if q == "parfait":
 		Game.tonight.perfect = int(Game.tonight.get("perfect", 0)) + 1
@@ -603,7 +682,22 @@ func _drop_target(reason: String) -> void:
 
 func _finish_use() -> void:
 	var p := target
+	var dirty := p.wear > 70.0
 	var res := p.use_done(2.5 if is_trouble else 1.0)
+	if mind and res != "cassé":
+		mind.used(p.data)
+	# Toilets and the like: a relief, not a round of fun.
+	if p.data.get("need_only", false):
+		if res == "cassé":
+			_grumble(res)
+			sat -= 8.0
+		elif dirty:
+			_grumble("wc_sale")
+			sat -= 5.0
+		else:
+			sat += 3.0
+		_drop_target("")
+		return
 	if res == "ok" and Catalog.GAMES.has(p.id):
 		p.client_try_record(self)
 	visits += 1
@@ -875,6 +969,9 @@ func hold_action(actor: Node) -> Dictionary:
 		return {"text": "Servir %s" % display_name, "time": 1.1, "job": "serve", "verb": "Service"}
 	if ko:
 		return {"text": "Réveiller %s (verre d'eau)" % display_name, "time": 1.0, "job": "wake", "verb": "Réveil"}
+	# The boss looking right at a client reads how he feels (see Player._update_focus).
+	if r == "patron" and mind and not is_trouble and state != "leave":
+		return {"text": "%s · %s" % [display_name, mind.summary(sat)], "time": 1.0, "job": "info"}
 	return {}
 
 

@@ -50,6 +50,8 @@ var market: Array = []
 var ceiling := 0
 var ceiling_work := -1
 var trend := {}
+## Tonton Roger already explained the clients' needs (toilets, snacks).
+var needs_intro := false
 var _lid := 0
 var layout := {}
 var tutorial_step := 0
@@ -85,6 +87,7 @@ func reset() -> void:
 	grades = {}
 	market = []
 	trend = {}
+	needs_intro = false
 	ceiling = 0
 	ceiling_work = -1
 	new_market()
@@ -163,6 +166,15 @@ func add_reputation(points: float) -> void:
 	reputation_changed.emit(reputation, level)
 
 
+## Clients get hungry and need the toilets from day 4: Tonton Roger warns the boss the
+## morning before, so what he orders that day is delivered in time.
+func _needs_intro() -> void:
+	if needs_intro or day < int(Catalog.NEEDS.vessie.day) - 1:
+		return
+	needs_intro = true
+	notify("Tonton Roger", "Ton bar marche, fiston : dès demain soir, les habitués vont rester plus longtemps. Qui dit bière dit petit coin, et qui dit soirée dit petit creux. Sans toilettes ni de quoi grignoter, ils vont filer ! Commande-les aujourd'hui sur Le Bon Coup, c'est livré demain matin.")
+
+
 func level_progress() -> float:
 	if level >= Catalog.LEVELS.size() - 1:
 		return 1.0
@@ -228,6 +240,7 @@ func end_night() -> Dictionary:
 	day_started.emit(day)
 	new_market()
 	notify("Banque Agricolo", "Bonjour, solde de votre compte pro au réveil : %s. Bonne journée !" % fmt(money))
+	_needs_intro()
 	var mum: Array = Catalog.MUM_TEXTS
 	if randf() < 0.6:
 		notify("Maman", mum[randi() % mum.size()])
@@ -251,6 +264,8 @@ func _night_reviews() -> void:
 	var waits := float(cp.get("service", 0)) + float(cp.get("attente", 0)) + float(cp.get("sec", 0)) * 1.5
 	var wait_ok := maxf(1.0, 4.0 - lv * 0.4)
 	g.service = 3.0 + (wait_ok - waits) / 1.5 + minf(float(tonight.get("perfect", 0)) * 0.15, 1.0)
+	var unmet := float(cp.get("toilettes", 0)) * 1.5 + float(cp.get("faim", 0)) + float(cp.get("wc_sale", 0)) * 0.7
+	g.confort = 3.0 + (maxf(1.0, 3.0 - lv * 0.3) - unmet) / 1.5
 	for k in g:
 		g[k] = clampf(g[k], 1.0, 5.0)
 	grades = g
@@ -299,7 +314,7 @@ func save_game() -> void:
 	var data := {
 		"version": 1, "money": money, "day": day, "reputation": reputation, "orders": orders, "deliveries": deliveries,
 		"stock": stock, "staff": staff, "staff_pending": staff_pending, "zones": zones_cleared, "works": works, "walls": wall_finish, "grades": grades, "market": market, "trend": trend, "ceiling": ceiling, "ceiling_work": ceiling_work, "layout": layout,
-		"tutorial": tutorial_step, "last_night": last_night, "kegs": kegs, "glasses": glasses_total,
+		"tutorial": tutorial_step, "needs_intro": needs_intro, "small_room": true, "last_night": last_night, "kegs": kegs, "glasses": glasses_total,
 		"messages": messages.slice(0, 40), "ledger": ledger.slice(0, 40), "reviews": reviews.slice(0, 20),
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
@@ -325,6 +340,12 @@ func load_game() -> bool:
 	staff = data.get("staff", [])
 	staff_pending = data.get("staff_pending", [])
 	zones_cleared = data.get("zones", [])
+	# Saves from before the small starting room had the whole south of the hangar: they
+	# keep it (their bar may stand anywhere in there).
+	if not data.has("small_room"):
+		for zid in ["z_arriere", "z_ouest", "z_atelier"]:
+			if not zones_cleared.has(zid):
+				zones_cleared.append(zid)
 	works = data.get("works", [])
 	wall_finish = data.get("walls", {})
 	grades = data.get("grades", {})
@@ -343,6 +364,9 @@ func load_game() -> bool:
 	messages = data.get("messages", [])
 	ledger = data.get("ledger", [])
 	reviews = data.get("reviews", [])
+	# Older saves already past rank 1 hear about the new needs on loading.
+	needs_intro = bool(data.get("needs_intro", false))
+	_needs_intro()
 	return true
 
 
@@ -378,7 +402,7 @@ func new_market() -> void:
 			"seller": Catalog.SELLERS[randi() % Catalog.SELLERS.size()], "temper": randf(), "views": randi_range(3, 60),
 			"haggled": false, "sold": false})
 	if trend.is_empty() or day >= int(trend.get("until", 0)):
-		var pool := Catalog.ITEMS.keys().filter(func(k: String) -> bool: return Catalog.ITEMS[k].kind == "attraction" and Catalog.ITEMS[k].price > 0 and Catalog.ITEMS[k].level <= level + 2)
+		var pool := Catalog.ITEMS.keys().filter(func(k: String) -> bool: return Catalog.ITEMS[k].kind == "attraction" and not Catalog.ITEMS[k].get("need_only", false) and Catalog.ITEMS[k].price > 0 and Catalog.ITEMS[k].level <= level + 2)
 		if pool.size() > 0:
 			var tid: String = pool[randi() % pool.size()]
 			trend = {"item": tid, "until": day + 7}

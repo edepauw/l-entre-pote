@@ -123,7 +123,7 @@ func _environment() -> void:
 	env.ambient_light_color = Color(0.75, 0.72, 0.7)
 	env.ambient_light_energy = 0.55
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_exposure = 1.25
+	env.tonemap_exposure = 1.1
 	env.glow_enabled = true
 	env.glow_intensity = 0.9
 	env.glow_bloom = 0.05
@@ -140,8 +140,10 @@ func _environment() -> void:
 	env.sdfgi_use_occlusion = true
 	env.sdfgi_cascades = 3
 	env.sdfgi_min_cell_size = 0.15
-	env.sdfgi_energy = 1.5
-	env.sdfgi_bounce_feedback = 0.6
+	# Light bouncing between a pale floor and the ceiling of a closed room piles up into
+	# a milky haze: keep the bounce subtle.
+	env.sdfgi_energy = 0.7
+	env.sdfgi_bounce_feedback = 0.25
 	env.volumetric_fog_enabled = true
 	env.volumetric_fog_density = 0.012
 	env.volumetric_fog_albedo = Color(0.9, 0.85, 0.8)
@@ -304,8 +306,9 @@ func _dressing() -> void:
 	_wall_thing("deco/tableau_elec", Vector3(-15.5, 0, -HALF_Z), 0.0, 1.2)
 	_wall_thing("deco/horloge", Vector3(-HALF_X, 0, -1.0), PI / 2, 2.3, 1.4)
 	var board := Props.kenney("deco/ardoise", 1.0)
-	board.position = Vector3(-5.6, 0, 6.6)
-	board.rotation.y = -0.6
+	# Out on the pavement next to the door, like any bar's chalkboard.
+	board.position = Vector3(DOOR_X - 2.7, 0, HALF_Z + 1.0)
+	board.rotation.y = 0.25
 	add_child(board)
 	# Chalk text sized to fit inside the slate (0.6 x 0.8 m, from y 0.45 to 1.25).
 	var head := Geo.label(board, "Aujourd'hui", Vector3(0, 1.14, 0.04), 64, Color(1, 0.85, 0.5), 0.0, 0)
@@ -375,15 +378,19 @@ func _street() -> void:
 
 # ---------------------------------------------------------------- layout
 
-## What the boss finds the first day: the bar, two standing tables, and the previous
-## owner's boxes. Everything else is to buy.
+## Where the zinc stands on the first day: facing the door, in the small starting room.
+const BAR_START := Vector3(-6.5, 0, 7.7)
+
+
+## What the boss finds the first day, in a small room by the door: the bar facing the
+## entrance, two standing tables, and the previous owner's boxes. Everything else is to buy.
 func _starter_layout() -> void:
 	structure.rebuild()
-	place_item("etagere", Vector3(-12.0, 0, -0.75), 0.0, 0)
-	place_item("comptoir", Vector3(-12.0, 0, 1.0), 0.0, 0)
-	place_item("mange_debout", Vector3(-9.0, 0, 4.2), 0.0, 0)
-	place_item("mange_debout", Vector3(-13.5, 0, 5.0), 0.0, 0)
-	place_item("cartons", Vector3(-16.2, 0, 8.6), 0.3, 0)
+	place_item("etagere", BAR_START + Vector3(0, 0, -1.75), 0.0, 0)
+	place_item("comptoir", BAR_START, 0.0, 0)
+	place_item("mange_debout", Vector3(-3.6, 0, 9.6), 0.0, 0)
+	place_item("mange_debout", Vector3(-9.4, 0, 10.6), 0.0, 0)
+	place_item("cartons", Vector3(-3.5, 0, 6.6), 0.3, 0)
 
 
 func _load_layout(d: Dictionary) -> void:
@@ -447,7 +454,8 @@ func _spawn_day_things() -> void:
 		i += 1
 	for s in get_tree().get_nodes_in_group("staff"):
 		s.queue_free()
-	var homes := {"caisse": Vector3(-10, 0, 2.5), "menage": Vector3(-6, 0, 3.5), "maintenance": Vector3(-15, 0, 2.5), "securite": Vector3(-4, 0, 9.5)}
+	# Inside the small starting room, so they are never shut behind a closed zone.
+	var homes := {"caisse": BAR_START + Vector3(-1.0, 0, -1.1), "menage": Vector3(-3.4, 0, 11.2), "maintenance": Vector3(-9.9, 0, 11.4), "securite": Vector3(-4.6, 0, 10.8)}
 	for sid in Game.staff:
 		var st := Staff.new()
 		npc_root.add_child(st)
@@ -540,8 +548,9 @@ func _update_daylight() -> void:
 	sun.light_energy = 1.4 * daylight
 	sun.light_color = Color(1, 0.95, 0.88).lerp(Color(1, 0.55, 0.3), dusk)
 	sun.visible = daylight > 0.01
-	env.ambient_light_energy = lerpf(0.18, 0.9, daylight)
-	env.ambient_light_color = Color(0.55, 0.55, 0.7).lerp(Color(0.85, 0.82, 0.78), daylight)
+	# Low ambient: inside a bar the light comes from the bulbs, not from everywhere at once.
+	env.ambient_light_energy = lerpf(0.2, 0.36, daylight)
+	env.ambient_light_color = Color(0.62, 0.5, 0.45).lerp(Color(0.85, 0.76, 0.66), daylight)
 	var sm := env.sky.sky_material as ProceduralSkyMaterial
 	sm.sky_top_color = Color(0.03, 0.04, 0.1).lerp(Color(0.35, 0.55, 0.85), daylight).lerp(Color(0.45, 0.35, 0.6), dusk * 0.5)
 	sm.sky_horizon_color = Color(0.08, 0.08, 0.15).lerp(Color(0.8, 0.75, 0.7), daylight).lerp(Color(1.0, 0.55, 0.35), dusk * 0.6)
@@ -787,11 +796,18 @@ func _build_run(d: int, line: int, p0: int, p1: int, closed: Array) -> void:
 		_poster(a, b, n, zone)
 
 
-## The false ceiling over the open room: tile strips merged into rectangles, recessed
-## light panels on a 4 m grid.
+## The ceiling over the open room: dark wooden slats merged into rectangles, with bare
+## filament bulbs hanging on cords. Pools of warm light, dark corners: a bar, not an office.
 func _build_ceiling(open: Dictionary) -> void:
 	var h := wall_h()
-	var mat := Geo.surf_from("plafond", {"pattern": 5, "a": Color(0.82, 0.8, 0.74), "b": Color(0.78, 0.76, 0.7), "j": Color(0.55, 0.54, 0.52), "cell": Vector2(0.6, 0.6), "joint": 0.012, "vary": 0.02, "rough": 0.9, "ao": 0.0})
+	var mat := Geo.std(Color(0.11, 0.075, 0.06), 0.9)
+	# The hangar's work lights hang above the room: they stay for the cluttered zones
+	# only, or they would shine straight through the ceiling.
+	for l in _lamps:
+		if l is SpotLight3D:
+			var lamp := l.get_parent() as Node3D
+			var over := open.has(Vector2i(int(floor(lamp.position.x / CELL)), int(floor(lamp.position.z / CELL))))
+			lamp.visible = not over
 	var rows := {}
 	for cell: Vector2i in open:
 		if not rows.has(cell.y):
@@ -825,23 +841,49 @@ func _build_ceiling(open: Dictionary) -> void:
 				ceil_box.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 				if i < zs.size() - 1:
 					zstart = zs[i + 1]
-	var panel := Geo.std(Color(1.0, 0.97, 0.9), 0.3, 0.0, Color(1.0, 0.92, 0.78), 1.0)
-	var x := -HALF_X + 2.0
-	while x < HALF_X:
-		var z := -HALF_Z + 2.0
-		while z < HALF_Z:
-			if open.has(Vector2i(int(floor(x / CELL)), int(floor(z / CELL)))):
-				var lp := Geo.box(zone_walls, Vector3(0.6, 0.03, 0.6), Vector3(x, h - 0.015, z), panel)
-				lp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				var o := OmniLight3D.new()
-				o.position = Vector3(x, h - 0.25, z)
-				o.light_color = Color(1.0, 0.88, 0.72)
-				o.light_energy = 0.55
-				o.omni_range = 5.5 + h * 0.4
-				o.shadow_enabled = false
-				zone_walls.add_child(o)
-			z += 4.0
-		x += 4.0
+	var cord := Geo.std(Color(0.05, 0.05, 0.05), 0.6)
+	var shade := Geo.std(Color(0.12, 0.2, 0.16), 0.45, 0.6)
+	var bulb := Geo.std(Color(1.0, 0.75, 0.45), 0.3, 0.0, Color(1.0, 0.6, 0.28), 2.5)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	# Few bulbs, far apart (one per ~27 m²), in staggered rows starting from the door:
+	# pools of light and dark corners, never a grid of office panels.
+	var bulbs := []
+	var row := 0
+	var bz := HALF_Z - 1.5
+	while bz > -HALF_Z:
+		var bx := DOOR_X + (3.0 if row % 2 == 1 else 0.0)
+		while bx - 6.0 > -HALF_X:
+			bx -= 6.0
+		while bx < HALF_X:
+			bulbs.append(Vector2(bx, bz))
+			bx += 6.0
+		bz -= 4.5
+		row += 1
+	for b: Vector2 in bulbs:
+		var x := b.x
+		var z := b.y
+		if not open.has(Vector2i(int(floor(x / CELL)), int(floor(z / CELL)))):
+			continue
+		# Bulbs stay above head height, whatever the ceiling.
+		var drop := rng.randf_range(0.55, 0.85) + maxf(0.0, h - 3.2) * 0.5
+		var y := h - drop
+		var c := Geo.cyl(zone_walls, 0.008, drop, Vector3(x, h - drop * 0.5, z), cord)
+		c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# Enamel shade: the light goes down onto the tables, the ceiling stays dark.
+		Geo.cyl(zone_walls, 0.07, 0.16, Vector3(x, y - 0.02, z), shade, Vector3.ZERO, 0.03).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		Geo.sphere(zone_walls, 0.045, Vector3(x, y - 0.11, z), bulb).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var sp := SpotLight3D.new()
+		sp.position = Vector3(x, y - 0.12, z)
+		sp.rotation.x = -PI / 2
+		sp.light_color = Color(1.0, 0.72, 0.45)
+		sp.light_energy = 2.6
+		sp.spot_range = y + 1.5
+		sp.spot_angle = 52.0
+		sp.spot_angle_attenuation = 1.6
+		sp.light_volumetric_fog_energy = 0.15
+		sp.shadow_enabled = false
+		zone_walls.add_child(sp)
 
 
 func _is_window_cell(d: int, outer: bool, p: int) -> bool:
@@ -978,7 +1020,7 @@ func night_metrics() -> Dictionary:
 			mess += 1
 	var kinds := {}
 	for p in attractions():
-		if p.id != "comptoir":
+		if p.id != "comptoir" and not p.data.get("need_only", false):
 			kinds[p.id] = true
 	return {"beauty": beauty(), "mess": mess, "fun": kinds.size() + (1 if has_item("comptoir") else 0)}
 
@@ -1034,6 +1076,14 @@ func attractions() -> Array:
 		if p is Placeable and p.is_attraction() and not p.is_queued_for_deletion() and p.is_in_group("placeable"):
 			out.append(p)
 	return out
+
+
+## Whether something in working order answers a client need (toilets, snacks…).
+func answers(need: String) -> bool:
+	for p: Placeable in attractions():
+		if not p.broken and p.data.get("serves", {}).has(need):
+			return true
+	return false
 
 
 ## Sells a placed item back on Le Bon Coup (worth less when worn).

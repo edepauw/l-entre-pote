@@ -3,7 +3,7 @@ extends Npc
 
 ## An employee: looks for jobs matching its role and does them with the same hold gesture.
 
-const JOBS := {"caisse": ["serve", "cash"], "menage": ["clean", "glass"], "maintenance": ["repair"], "securite": ["trouble", "wake"]}
+const JOBS := {"caisse": ["serve", "cash"], "menage": ["clean", "glass", "repair"], "maintenance": ["repair"], "securite": ["trouble", "wake"]}
 
 var job_target: Node3D
 var job: Dictionary = {}
@@ -17,6 +17,7 @@ func setup_staff(w: World, staff_id: String) -> void:
 	var s: Dictionary = Catalog.STAFF[staff_id]
 	setup(w, s.model, "%s · %s" % [s.name, s.job])
 	role = staff_id
+	mind = null
 	speed = 3.0 if staff_id != "securite" else 3.6
 	avatar.tag.modulate = Color(0.6, 0.85, 1.0)
 	avatar.tag.visibility_range_end = 30.0

@@ -11,7 +11,21 @@ const ITEMS := {
 		"name": "Le Zinc-Zinc", "desc": "Le comptoir du bar. Un demi, un café, une limonade : ça tinte dans la caisse.",
 		"kind": "attraction", "price": 0, "level": 0, "model": "proc:comptoir", "size": Vector2(3.6, 1.0), "height": 1.1,
 		"earn": 3, "use_time": 7.0, "slots": 3, "cap": 60, "wear": 1.5, "mess": 0.35, "messes": ["verre", "flaque"],
-		"anim": "interact-right", "fun": 1.0,
+		"anim": "interact-right", "fun": 1.0, "serves": {"soif": 70},
+	},
+	# --- Besoins : on y va parce qu'il le faut, pas pour s'amuser (ne compte pas comme un tour).
+	"toilettes": {
+		"name": "Le Petit Coin Coin", "desc": "Des toilettes. Plus la bière coule, plus elles deviennent indispensables… et sales.",
+		"kind": "attraction", "price": 300, "level": 0, "model": "furniture/toilet", "scale": 2.4, "size": Vector2(0.9, 1.1),
+		"earn": 0, "use_time": 6.0, "slots": 1, "cap": 1, "wear": 6.0, "mess": 0.1, "messes": ["flaque"],
+		"anim": "idle", "fun": 0.0, "serves": {"vessie": 100}, "need_only": true, "upkeep": "menage",
+		"alert_broken": "BOUCHÉES", "alert_wear": "C'EST SALE",
+	},
+	"distrib_snack": {
+		"name": "Le Snack-Attaque", "desc": "Distributeur de chips et de barres chocolatées. Ça cale un creux, ça rapporte, ça miette.",
+		"kind": "attraction", "price": 500, "level": 0, "model": "arcade/vending-machine", "scale": 2.6, "size": Vector2(1.3, 1.2),
+		"earn": 2, "use_time": 4.0, "slots": 1, "cap": 40, "wear": 2.0, "mess": 0.45, "messes": ["chips"],
+		"anim": "interact-right", "fun": 0.5, "serves": {"faim": 60}, "label": "SNACKS",
 	},
 	"jukebox": {
 		"name": "Le Juke-Box Office", "desc": "Un juke-box à pièces. Une chanson, un verre, et tout le bar chante faux.",
@@ -109,7 +123,7 @@ const ITEMS := {
 	"enceinte": {"name": "L'Enceinte Acoustique de Faire", "desc": "Une enceinte. Le son monte, l'ambiance aussi.", "kind": "deco", "price": 200, "level": 1, "model": "furniture/speaker", "scale": 2.4, "ambiance": 2.0},
 	"canape": {"name": "Le Sofa-Mille", "desc": "Canapé d'attente. Les clients s'y affalent entre deux parties.", "kind": "deco", "price": 260, "level": 2, "model": "furniture/loungeSofa", "scale": 2.4, "ambiance": 1.5},
 	"tapis": {"name": "Le Tapis Volant de Bureau", "desc": "Un grand tapis. Cache les taches d'avant.", "kind": "deco", "price": 110, "level": 2, "model": "furniture/rugRounded", "scale": 2.4, "ambiance": 1.0, "flat": true},
-	"distrib": {"name": "La Machine à Sous-Bocks", "desc": "Distributeur de boissons. Rapporte un peu, sans personne derrière.", "kind": "attraction", "price": 550, "level": 2, "model": "arcade/vending-machine", "scale": 2.6, "size": Vector2(1.3, 1.2), "earn": 2, "use_time": 3.0, "slots": 1, "cap": 40, "wear": 2.0, "mess": 0.3, "messes": ["canette"], "anim": "interact-right", "fun": 0.6},
+	"distrib": {"name": "La Machine à Sous-Bocks", "desc": "Distributeur de boissons. Rapporte un peu, sans personne derrière.", "kind": "attraction", "price": 550, "level": 2, "model": "arcade/vending-machine", "scale": 2.6, "size": Vector2(1.3, 1.2), "earn": 2, "use_time": 3.0, "slots": 1, "cap": 40, "wear": 2.0, "mess": 0.3, "messes": ["canette"], "anim": "interact-right", "fun": 0.6, "serves": {"soif": 50}},
 	"palmier": {"name": "Le Palmier Arès", "desc": "Une grande plante tropicale. Vacances garanties dans un hangar.", "kind": "deco", "price": 180, "level": 3, "model": "proc:palmier", "size": Vector2(1.0, 1.0), "ambiance": 2.0},
 	"boule": {"name": "La Boule à Facettes de Bœuf", "desc": "Boule disco. Les danseurs l'adorent, les épileptiques un peu moins.", "kind": "deco", "price": 400, "level": 5, "model": "proc:disco", "size": Vector2(0.8, 0.8), "ambiance": 3.5, "light": Color(1.0, 1.0, 1.0)},
 }
@@ -164,7 +178,7 @@ const CEILINGS := [
 
 ## What the evening reviews talk about.
 const REVIEW_CATS := {
-	"deco": "Décoration", "proprete": "Propreté", "amusement": "Amusement", "service": "Service",
+	"deco": "Décoration", "proprete": "Propreté", "amusement": "Amusement", "service": "Service", "confort": "Confort",
 }
 const REVIEW_TEXTS := {
 	"deco": {
@@ -187,6 +201,41 @@ const REVIEW_TEXTS := {
 		"mid": ["Service correct, un peu d'attente aux heures de pointe.", "Bière bonne, service un peu lent."],
 		"good": ["Service rapide, pression parfaite, rien à dire.", "Le patron tire la meilleure pression du quartier !"],
 	},
+	"confort": {
+		"bad": ["Pas de toilettes après trois bières ? Sérieusement ?", "J'avais faim, rien à grignoter. Je suis allé au kebab d'en face.", "Toilettes bouchées toute la soirée. Beurk."],
+		"mid": ["Il manque un petit truc à grignoter, sinon ça va.", "Les toilettes mériteraient un coup de serpillière."],
+		"good": ["Tout ce qu'il faut : à boire, à grignoter, et des toilettes propres !", "On ne manque de rien, on reste toute la soirée."],
+	},
+}
+
+## Client needs, 0 = satisfied, 100 = unbearable. rate: points per second of real time.
+## start: random value on arrival. warn: the client starts thinking about it (and loses
+## satisfaction); crit: it can't wait any more and leaves if nothing in the bar answers it.
+## level: reputation rank from which clients have this need (rank 0 keeps the tutorial simple).
+const NEEDS := {
+	"soif": {"name": "Soif", "rate": 0.45, "start": Vector2(35, 70), "warn": 60.0, "crit": 92.0, "day": 1, "icon": "🍺"},
+	"ennui": {"name": "Ennui", "rate": 0.25, "start": Vector2(10, 30), "warn": 60.0, "crit": 90.0, "day": 1},
+	"vessie": {"name": "Envie pressante", "rate": 0.08, "start": Vector2(0, 25), "warn": 60.0, "crit": 88.0, "day": 4, "icon": "🚽"},
+	"faim": {"name": "Faim", "rate": 0.22, "start": Vector2(0, 45), "warn": 65.0, "crit": 92.0, "day": 4, "icon": "🍔"},
+}
+## What a drink does to the needs.
+const DRINK_NEEDS := {"blonde": {"soif": -70.0, "vessie": 30.0}, "ambree": {"soif": -70.0, "vessie": 30.0}, "limonade": {"soif": -75.0, "vessie": 15.0}}
+## Thoughts when a need gets pressing ("warn") and when there is nothing for it ("none").
+const THOUGHTS := {
+	"soif": {"warn": ["J'ai le gosier sec…", "Une petite mousse, ce serait pas de refus.", "Soif !"],
+		"none": ["Y'a rien à boire ici ?"]},
+	"ennui": {"warn": ["Je m'ennuie un peu…", "Y'a rien à faire ?", "Bon, on joue à quoi ?"],
+		"none": ["On s'ennuie ferme ici."]},
+	"vessie": {"warn": ["Où sont les toilettes ?", "Faut que j'aille au petit coin…", "Trop de bière, là."],
+		"none": ["Pas de toilettes ?! Je rentre chez moi !", "Même pas de WC… Je file."]},
+	"faim": {"warn": ["J'ai un petit creux.", "Y'a des chips quelque part ?", "Mon ventre gargouille…"],
+		"none": ["Rien à grignoter ? Je vais au kebab.", "J'ai trop faim, je m'en vais."]},
+}
+## What the boss reads about tonight's complaints on the phone.
+const COMPLAINT_LABELS := {
+	"service": "attente au comptoir", "attente": "rien de libre", "sec": "plus rien à boire", "sale": "saleté",
+	"cassé": "machines en panne", "plein": "caisses pleines", "toilettes": "pas de toilettes", "faim": "rien à manger",
+	"soif": "personne pour servir", "wc_sale": "toilettes sales", "bagarre": "bagarres", "ko": "clients KO",
 }
 
 ## Staff, unlocked by reputation level. Salary is paid each night.
@@ -267,6 +316,7 @@ const GRUMBLE_LINES := {
 	"attente": ["Ça bouge pas vite…", "Y'a rien de libre ?", "Je m'ennuie."],
 	"service": ["On peut être servi, ici ?", "Patron ! Y'a quelqu'un ?!", "Je vais boire ailleurs."],
 	"ko": ["Il y a un monsieur par terre…", "Quelqu'un réveille le type ?"],
+	"wc_sale": ["Les toilettes… quelle horreur.", "Faudrait nettoyer les WC, patron !"],
 	"bagarre": ["Oh là là, ça cogne !", "Je me casse d'ici !"],
 }
 const TROUBLE_LINES := ["Tu me cherches ?", "C'est qui le patron ici ?!", "Je vais tout casser !", "Hé ho, le loufiat !", "Tu veux ma photo ?"]
@@ -281,8 +331,20 @@ const MESS := {
 	"bris": {"name": "Bris de bouteille", "time": 1.4},
 }
 
-## Clutter zones of the hangar: rect (x0, z0, x1, z1) and cost to clear.
+## Clutter zones of the hangar: rect (x, z, width, depth) and cost to clear. The bar starts
+## as a small room by the door (8 x 6.5 m); the first three zones are the cheap ones around it.
+## sign: where the price board stands (position, rotation) when the default spot would be
+## inside another closed zone.
 const ZONES := [
+	{"id": "z_arriere", "name": "L'arrière-boutique", "rect": Rect2(-10.5, -2, 8, 7.5), "cost": 150,
+		"sign": [Vector3(-9.7, 0, 5.85), 0.0],
+		"desc": "Derrière le zinc, la réserve de l'ancien proprio. Assez de place pour un billard."},
+	{"id": "z_ouest", "name": "Le coin des fûts rouillés", "rect": Rect2(-18, -2, 7.5, 14), "cost": 250,
+		"sign": [Vector3(-10.15, 0, 9.6), PI / 2],
+		"desc": "Des fûts vides et des caisses de limonade périmée. Tout le côté ouest, jusqu'aux vitrines."},
+	{"id": "z_atelier", "name": "L'atelier de Tonton", "rect": Rect2(-2.5, -2, 8.5, 14), "cost": 400,
+		"sign": [Vector3(-2.85, 0, 7.6), -PI / 2],
+		"desc": "L'établi de Tonton Roger, ses outils et sa vieille mobylette. Une belle salle avec vitrine."},
 	{"id": "z_nord", "name": "Le coin des palettes", "rect": Rect2(-17, -11, 12, 9), "cost": 300,
 		"desc": "Des palettes empilées jusqu'au plafond. Derrière, de la place pour un billard."},
 	{"id": "z_centre", "name": "Le cimetière à cartons", "rect": Rect2(-5, -11, 11, 9), "cost": 600,
@@ -337,6 +399,13 @@ const SELLERS := ["Gégé59", "Brocante_Lulu", "JeanMi_du_Nord", "Mamie Arcade",
 
 
 ## Popularity stars (1..5) and how fast an attraction wears, for the shop.
+static func needs_text(it: Dictionary) -> String:
+	var out := []
+	for n in it.get("serves", {}):
+		out.append(NEEDS[n].name.to_lower())
+	return ", ".join(out)
+
+
 static func popularity(it: Dictionary) -> int:
 	return clampi(int(round((float(it.get("fun", 1.0)) - 0.6) * 5.0)), 1, 5)
 
