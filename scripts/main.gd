@@ -85,7 +85,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		if menus.visible:
 			_resume()
-		elif hud.phone.visible:
+		elif hud.phone_open():
 			hud.phone.close()
 		elif world.builder.placing != "":
 			world.builder.cancel_place()

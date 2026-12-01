@@ -9,14 +9,14 @@ extends RefCounted
 const ITEMS := {
 	"comptoir": {
 		"name": "Le Zinc-Zinc", "desc": "Le comptoir du bar. Un demi, un café, une limonade : ça tinte dans la caisse.",
-		"kind": "attraction", "price": 0, "level": 0, "model": "proc:comptoir", "size": Vector2(3.6, 1.0),
+		"kind": "attraction", "price": 0, "level": 0, "model": "proc:comptoir", "size": Vector2(3.6, 1.0), "height": 1.1,
 		"earn": 3, "use_time": 7.0, "slots": 3, "cap": 60, "wear": 1.5, "mess": 0.35, "messes": ["verre", "flaque"],
 		"anim": "interact-right", "fun": 1.0,
 	},
-	"grattage": {
-		"name": "Le Gratte-Ciel", "desc": "Présentoir à jeux à gratter. On gratte, on perd, on jette le ticket par terre.",
-		"kind": "attraction", "price": 0, "level": 0, "model": "proc:grattage", "size": Vector2(1.0, 0.7),
-		"earn": 2, "use_time": 4.0, "slots": 1, "cap": 30, "wear": 1.0, "mess": 0.55, "messes": ["tickets"],
+	"jukebox": {
+		"name": "Le Juke-Box Office", "desc": "Un juke-box à pièces. Une chanson, un verre, et tout le bar chante faux.",
+		"kind": "attraction", "price": 350, "level": 0, "model": "proc:jukebox", "size": Vector2(1.0, 0.7),
+		"earn": 2, "use_time": 4.0, "slots": 1, "cap": 30, "wear": 1.0, "mess": 0.4, "messes": ["verre", "flaque"],
 		"anim": "interact-left", "fun": 0.6,
 	},
 	"poing": {
@@ -92,7 +92,13 @@ const ITEMS := {
 		"anim": "holding-right-shoot", "fun": 2.0,
 	},
 	# --- Déco : rend les clients heureux autour ---
-	"vitrine": {"name": "La Vitrine à Tabac", "desc": "Des rangées de paquets bien alignés derrière la vitre. Le cœur d'un vrai tabac.", "kind": "deco", "price": 400, "level": 0, "model": "proc:vitrine", "size": Vector2(2.4, 0.45), "ambiance": 1.5},
+	"etagere": {"name": "L'Étagère à Gnôle", "desc": "Des bouteilles de toutes les couleurs devant un grand miroir. Le cœur d'un vrai bar.", "kind": "deco", "price": 400, "level": 0, "model": "proc:etagere", "size": Vector2(2.4, 0.45), "ambiance": 1.5},
+	"fut_blonde": {"name": "Fût de blonde", "desc": "30 demis de blonde. À brancher sous le comptoir.", "kind": "boisson", "price": 45, "level": 0, "drink": "blonde"},
+	"fut_ambree": {"name": "Fût d'ambrée", "desc": "30 demis d'ambrée, pour les connaisseurs.", "kind": "boisson", "price": 55, "level": 0, "drink": "ambree"},
+	"fut_limonade": {"name": "Fût de limonade", "desc": "30 verres de limonade. Les enfants et les chauffeurs vous remercient.", "kind": "boisson", "price": 25, "level": 0, "drink": "limonade"},
+	"verres": {"name": "Carton de 6 verres", "desc": "Six verres à bière tout neufs. Ils finiront sous une table.", "kind": "boisson", "price": 18, "level": 0, "glasses": 6},
+	"mange_debout": {"name": "Le Mange-Debout", "desc": "Table haute pour deux. On y pose son verre et on refait le monde.", "kind": "deco", "price": 90, "level": 0, "model": "deco/mange_debout", "scale": 1.0, "size": Vector2(0.8, 0.8), "ambiance": 0.4, "standing": 2},
+	"cartons": {"name": "Pile de cartons", "desc": "Laissée par l'ancien proprio. Moche.", "kind": "deco", "price": 0, "level": 99, "model": "deco/cartons", "scale": 1.0, "size": Vector2(1.9, 1.3), "ambiance": -2.0, "junk": true},
 	"plante": {"name": "La Plante Verte de Rire", "desc": "Une plante en pot. Elle écoute les clients sans juger.", "kind": "deco", "price": 60, "level": 0, "model": "furniture/pottedPlant", "scale": 2.4, "ambiance": 1.0},
 	"tabouret": {"name": "Le Tabouret de Soi", "desc": "Tabouret de bar. Confort discutable, style indiscutable.", "kind": "deco", "price": 40, "level": 0, "model": "furniture/stoolBar", "scale": 2.4, "ambiance": 0.5},
 	"table": {"name": "La Table de Multiplication", "desc": "Table ronde. On y pose les verres, et parfois les coudes.", "kind": "deco", "price": 120, "level": 0, "model": "furniture/tableRound", "scale": 2.0, "ambiance": 1.0},
@@ -109,16 +115,78 @@ const ITEMS := {
 }
 
 ## Structure pieces, sold per grid cell / edge in build mode.
+## Floors: price per m², appeal (what clients think of it, the bare concrete is -1).
 const STRUCT := {
-	"sol_carrelage": {"name": "Carrelage de bistrot", "price": 8, "kind": "floor", "color": Color(0.88, 0.84, 0.76), "color2": Color(0.62, 0.36, 0.28)},
-	"sol_parquet": {"name": "Parquet ciré", "price": 10, "kind": "floor", "color": Color(0.62, 0.42, 0.26), "color2": Color(0.55, 0.36, 0.22)},
-	"sol_moquette": {"name": "Moquette de bowling", "price": 9, "kind": "floor", "color": Color(0.22, 0.16, 0.42), "color2": Color(0.95, 0.4, 0.5)},
-	"sol_beton": {"name": "Béton ciré", "price": 6, "kind": "floor", "color": Color(0.55, 0.56, 0.58), "color2": Color(0.5, 0.51, 0.53)},
+	"sol_lino": {"name": "Lino des années 80", "price": 4, "appeal": 1, "kind": "floor", "color": Color(0.8, 0.78, 0.62), "color2": Color(0.62, 0.7, 0.55),
+		"surf": {"pattern": 2, "a": Color(0.84, 0.8, 0.64), "b": Color(0.66, 0.74, 0.58), "j": Color(0.7, 0.7, 0.6), "cell": Vector2(0.33, 0.33), "joint": 0.004, "vary": 0.04, "rough": 0.4}},
+	"sol_beton": {"name": "Béton ciré", "price": 6, "appeal": 1, "kind": "floor", "color": Color(0.55, 0.56, 0.58), "color2": Color(0.5, 0.51, 0.53)},
+	"sol_carrelage": {"name": "Carrelage de bistrot", "price": 8, "appeal": 2, "kind": "floor", "color": Color(0.88, 0.84, 0.76), "color2": Color(0.62, 0.36, 0.28)},
+	"sol_moquette": {"name": "Moquette de bowling", "price": 9, "appeal": 2, "kind": "floor", "color": Color(0.22, 0.16, 0.42), "color2": Color(0.95, 0.4, 0.5)},
+	"sol_parquet": {"name": "Parquet ciré", "price": 10, "appeal": 3, "kind": "floor", "color": Color(0.62, 0.42, 0.26), "color2": Color(0.55, 0.36, 0.22)},
+	"sol_tomettes": {"name": "Tomettes à l'ancienne", "price": 11, "appeal": 3, "kind": "floor", "color": Color(0.75, 0.38, 0.25), "color2": Color(0.7, 0.35, 0.22),
+		"surf": {"pattern": 5, "a": Color(0.78, 0.4, 0.26), "b": Color(0.7, 0.34, 0.22), "j": Color(0.9, 0.82, 0.7), "cell": Vector2(0.25, 0.25), "joint": 0.01, "vary": 0.1, "rough": 0.6}},
+	"sol_damier": {"name": "Damier noir et blanc", "price": 13, "appeal": 4, "kind": "floor", "color": Color(0.95, 0.94, 0.9), "color2": Color(0.1, 0.1, 0.12),
+		"surf": {"pattern": 2, "a": Color(0.96, 0.95, 0.91), "b": Color(0.12, 0.12, 0.14), "j": Color(0.7, 0.7, 0.7), "cell": Vector2(0.4, 0.4), "joint": 0.004, "vary": 0.02, "rough": 0.25}},
 	"mur": {"name": "Mur en briques", "price": 25, "kind": "wall", "color": Color(0.66, 0.34, 0.26)},
 	"mur_blanc": {"name": "Cloison blanche", "price": 18, "kind": "wall", "color": Color(0.9, 0.88, 0.84)},
 	"muret": {"name": "Muret", "price": 12, "kind": "low_wall", "color": Color(0.36, 0.3, 0.26)},
 	"escalier": {"name": "Escalier", "price": 300, "kind": "stairs", "color": Color(0.45, 0.32, 0.22)},
 	"plancher": {"name": "Plancher d'étage", "price": 30, "kind": "deck", "color": Color(0.55, 0.4, 0.28), "color2": Color(0.5, 0.36, 0.24)},
+}
+
+## Wall coverings for the room, applied wall by wall: price per metre of wall, appeal.
+const WALLPAPERS := {
+	"decrepi": {"name": "Crépi fatigué", "price": 0, "appeal": -2,
+		"surf": {"pattern": 8, "a": Color(0.74, 0.73, 0.66), "b": Color(0.6, 0.62, 0.53), "j": Color(0.45, 0.42, 0.36), "rough": 0.95}},
+	"creme": {"name": "Peinture crème", "price": 6, "appeal": 1, "surf": {"pattern": 0, "a": Color(0.97, 0.9, 0.76), "rough": 0.85}},
+	"vert": {"name": "Vert bistrot", "price": 9, "appeal": 2, "surf": {"pattern": 0, "a": Color(0.22, 0.45, 0.36), "rough": 0.7}},
+	"rayures": {"name": "Papier rayé bonbon", "price": 12, "appeal": 3,
+		"surf": {"pattern": 6, "a": Color(0.98, 0.9, 0.88), "b": Color(0.93, 0.58, 0.58), "j": Color(1, 1, 1), "cell": Vector2(0.16, 1.0), "joint": 0.006, "rough": 0.8}},
+	"brique": {"name": "Briques apparentes", "price": 14, "appeal": 3,
+		"surf": {"pattern": 1, "a": Color(0.8, 0.4, 0.29), "b": Color(0.72, 0.34, 0.25), "j": Color(0.93, 0.86, 0.76), "cell": Vector2(0.5, 0.2), "joint": 0.016, "vary": 0.05, "rough": 0.9}},
+	"metro": {"name": "Carreaux métro", "price": 16, "appeal": 3,
+		"surf": {"pattern": 1, "a": Color(0.97, 0.97, 0.95), "b": Color(0.92, 0.94, 0.95), "j": Color(0.66, 0.68, 0.72), "cell": Vector2(0.2, 0.1), "joint": 0.006, "vary": 0.02, "rough": 0.25}},
+	"fleuri": {"name": "Papier fleuri 70's", "price": 15, "appeal": 4,
+		"surf": {"pattern": 7, "a": Color(0.98, 0.86, 0.56), "b": Color(0.92, 0.46, 0.2), "j": Color(0.5, 0.22, 0.1), "cell": Vector2(0.34, 0.34), "rough": 0.8}},
+	"lambris": {"name": "Lambris en bois", "price": 18, "appeal": 4,
+		"surf": {"pattern": 3, "a": Color(0.74, 0.5, 0.3), "b": Color(0.68, 0.45, 0.27), "j": Color(0.42, 0.26, 0.15), "cell": Vector2(1.4, 0.14), "joint": 0.005, "vary": 0.05, "rough": 0.5}},
+	"nuit": {"name": "Papier bleu nuit étoilé", "price": 22, "appeal": 5,
+		"surf": {"pattern": 7, "a": Color(0.13, 0.17, 0.33), "b": Color(0.95, 0.78, 0.32), "j": Color(1, 0.92, 0.6), "cell": Vector2(0.42, 0.42), "rough": 0.6}},
+}
+
+## False ceiling of the room: height bought from the Gros Bras, one step at a time.
+const CEILINGS := [
+	{"h": 3.2, "name": "Plafond bas", "appeal": -1.0, "cost": 0, "desc": "On se cogne presque. Ça fait cave."},
+	{"h": 4.2, "name": "Plafond classique", "appeal": 0.5, "cost": 800, "desc": "Une vraie hauteur de bistrot, on respire."},
+	{"h": 5.4, "name": "Plafond haut", "appeal": 1.5, "cost": 1800, "desc": "Volume de brasserie parisienne. Les clients adorent."},
+	{"h": 7.0, "name": "Double hauteur", "appeal": 2.5, "cost": 3500, "desc": "Une salle immense : de quoi construire une mezzanine à l'étage."},
+]
+
+## What the evening reviews talk about.
+const REVIEW_CATS := {
+	"deco": "Décoration", "proprete": "Propreté", "amusement": "Amusement", "service": "Service",
+}
+const REVIEW_TEXTS := {
+	"deco": {
+		"bad": ["On se croirait dans un entrepôt. Les murs font peur, un coup de papier peint ne ferait pas de mal.", "Béton nu et murs tachés… L'ambiance est aussi froide que la bière.", "Sympa mais vraiment moche. Un peu de déco et je reviens !"],
+		"mid": ["Correct. Avec un vrai sol et quelques plantes, ce serait chaleureux.", "Le lieu a du potentiel, il manque juste un peu de déco."],
+		"good": ["Quelle déco ! Le papier peint est magnifique, on s'y sent bien.", "Superbe ambiance, on resterait des heures.", "Le décor est canon, j'ai pris 30 photos."],
+	},
+	"proprete": {
+		"bad": ["Verres sales partout, sol qui colle. Passez un coup de balai !", "Des flaques, des chips écrasées… Un peu de ménage svp.", "Pas un verre propre à 22 h. Faut faire la plonge, patron !"],
+		"mid": ["Plutôt propre, quelques verres traînaient sur les tables.", "Propre dans l'ensemble, un ou deux détails."],
+		"good": ["Nickel ! Tables propres, verres qui brillent.", "Propre comme un sou neuf, bravo."],
+	},
+	"amusement": {
+		"bad": ["On s'ennuie un peu. Il manque des jeux : billard, baby-foot ?", "Pas grand-chose à faire à part boire. Mettez des machines !"],
+		"mid": ["Quelques jeux sympas, on en voudrait un ou deux de plus.", "Bonne base, il manque juste un baby-foot pour les soirées."],
+		"good": ["Plein de jeux, on ne voit pas le temps passer !", "Entre le billard et les machines, soirée géniale."],
+	},
+	"service": {
+		"bad": ["Attendu une éternité au comptoir pour une blonde.", "Personne derrière le bar, j'ai fini par partir.", "Plus de bière à 23 h, sérieusement ?"],
+		"mid": ["Service correct, un peu d'attente aux heures de pointe.", "Bière bonne, service un peu lent."],
+		"good": ["Service rapide, pression parfaite, rien à dire.", "Le patron tire la meilleure pression du quartier !"],
+	},
 }
 
 ## Staff, unlocked by reputation level. Salary is paid each night.
@@ -150,7 +218,43 @@ const CLIENT_NAMES := [
 	"Lucie Fer", "Henri Golo", "Rémi Fasol", "Elsa Lamenthe", "Djamel Dacier", "Odile Igence",
 ]
 
+## Phone flavour.
+const MUM_TEXTS := [
+	"T'as mangé ? Pas que des chips hein.", "Tu rentres à quelle heure ? Je laisse la lumière.",
+	"Ta tante Josiane demande si tu fais des prix pour les anniversaires.", "Bisous mon grand. Couvre-toi, il fait frais dans ton hangar.",
+	"J'ai vu ton bar sur internet ! Enfin je crois. C'est bien le hangar gris ?", "Ton père dit que le billard c'est un bon investissement. Il veut jouer gratuit.",
+]
+const WELCOME := [
+	["Tonton Roger", "Salut fiston ! Le bar est à toi maintenant. Je t'ai laissé un fût de blonde et un de limonade sous le zinc, et 10 verres."],
+	["Tonton Roger", "Quand un fût est vide : tu le débranches, tu le jettes, et tu en commandes chez Brass'Express. Et lave tes verres, bon sang."],
+	["Tonton Roger", "Je te préviens, c'est pas joli-joli : crépi moisi et béton nu. Les clients aiment la déco, ils restent plus longtemps dans un bel endroit. Touche [B] : Papier peint mur par mur, et Sols."],
+	["Tonton Roger", "Ah, et tourne la pancarte OUVERT, sinon personne vient. Je te fais confiance. Bises, Roger."],
+]
+
 const TROUBLE_NAMES := ["Ray Volté", "Al Kolo", "Rocky Bal-Boum", "Bob Agarre", "Jean-Mi Lébouteil", "Kévin Tamarre", "Teddy Fficile", "Gaston Lagaffe-Pas"]
+
+## What clients ask for at the bar, poured at the tap tower of the zinc.
+## tap: index of the tap on the counter (0 red, 1 blue, 2 yellow handle).
+const DRINKS := {
+	"blonde": {"name": "une blonde", "tap": 2, "color": Color(1.0, 0.72, 0.12), "foam": true,
+		"asks": ["Une blonde !", "Un demi de blonde, patron !", "Une pression bien fraîche !", "Une blonde, s'te plaît !"]},
+	"ambree": {"name": "une ambrée", "tap": 0, "color": Color(0.75, 0.3, 0.08), "foam": true,
+		"asks": ["Une ambrée !", "Un demi d'ambrée !", "Une ambrée, et pas trop de mousse !"]},
+	"limonade": {"name": "une limonade", "tap": 1, "color": Color(0.75, 0.92, 1.0), "foam": false,
+		"asks": ["Une limonade !", "Une limo, s'il vous plaît !", "Un truc sans alcool… une limonade ?"]},
+}
+
+## Fill of the glass, from 0 (empty) to 1 (brim). The white line is at LINE.
+const LINE := 0.9
+const PERFECT := Vector2(0.84, 0.97)
+
+const SERVED_LINES := {
+	"parfait": ["Pile poil ! Chapeau, patron.", "Ça, c'est un demi !", "Magnifique, la mousse !", "Le geste parfait."],
+	"bien": ["Merci patron !", "Santé !", "Ça fait du bien."],
+	"leger": ["Il est à moitié vide, ton verre…", "Radin, va !", "Tu remplis jusqu'au trait, normalement."],
+	"deborde": ["Ça colle de partout !", "Tu m'en as mis sur les doigts !", "Il déborde, ton verre…"],
+	"faux": ["C'est pas ce que j'ai demandé !", "J'avais dit autre chose…", "Tu m'écoutes quand je parle ?"],
+}
 
 const HAPPY_LINES := [
 	"Santé !", "C'est ma tournée… de toi.", "J'adore ce hangar !", "Encore une !", "Quel endroit, mes aïeux !",
@@ -161,6 +265,7 @@ const GRUMBLE_LINES := {
 	"sale": ["C'est collant par terre…", "Ça manque de serpillière ici.", "Beurk."],
 	"plein": ["La caisse déborde, je paie comment ?", "Plus de place dans la tirelire !"],
 	"attente": ["Ça bouge pas vite…", "Y'a rien de libre ?", "Je m'ennuie."],
+	"service": ["On peut être servi, ici ?", "Patron ! Y'a quelqu'un ?!", "Je vais boire ailleurs."],
 	"ko": ["Il y a un monsieur par terre…", "Quelqu'un réveille le type ?"],
 	"bagarre": ["Oh là là, ça cogne !", "Je me casse d'ici !"],
 }
@@ -178,15 +283,71 @@ const MESS := {
 
 ## Clutter zones of the hangar: rect (x0, z0, x1, z1) and cost to clear.
 const ZONES := [
-	{"id": "z_nord", "name": "Le coin des palettes", "rect": Rect2(-17, -11, 12, 9), "cost": 300},
-	{"id": "z_centre", "name": "Le cimetière à cartons", "rect": Rect2(-5, -11, 11, 9), "cost": 600},
-	{"id": "z_est", "name": "L'allée des bâches", "rect": Rect2(6, -11, 11, 9), "cost": 1000},
-	{"id": "z_sudest", "name": "Le fond du hangar", "rect": Rect2(6, -2, 11, 13), "cost": 1600},
+	{"id": "z_nord", "name": "Le coin des palettes", "rect": Rect2(-17, -11, 12, 9), "cost": 300,
+		"desc": "Des palettes empilées jusqu'au plafond. Derrière, de la place pour un billard."},
+	{"id": "z_centre", "name": "Le cimetière à cartons", "rect": Rect2(-5, -11, 11, 9), "cost": 600,
+		"desc": "Mille cartons vides que personne n'a jamais ouverts. Bientôt ta salle de jeux ?"},
+	{"id": "z_est", "name": "L'allée des bâches", "rect": Rect2(6, -11, 11, 9), "cost": 1000,
+		"desc": "Des bâches, des bidons, et une odeur de garage. Assez grand pour un bowling."},
+	{"id": "z_sudest", "name": "Le fond du hangar", "rect": Rect2(6, -2, 11, 13), "cost": 1600,
+		"desc": "Tout le côté est, avec ses grandes vitres. De quoi doubler la surface du bar."},
 ]
 
 
+## Ids from older saves, before the bar stopped being a tabac.
+const RENAMED := {"vitrine": "etagere", "grattage": "jukebox"}
+
+
+static func fix_id(id: String) -> String:
+	var base := id.get_slice("#", 0)
+	return RENAMED.get(base, base)
+
+
+## The boss's skill game on each machine: kind and a colour for its screen.
+const GAMES := {
+	"poing": ["jauge", Color(1.0, 0.35, 0.25)], "pince": ["jauge", Color(0.95, 0.45, 0.85)], "basket": ["jauge", Color(1.0, 0.6, 0.2)],
+	"fletchettes": ["cible", Color(0.3, 0.85, 0.45)], "billard": ["cible", Color(0.35, 0.85, 0.4)], "airhockey": ["cible", Color(0.35, 0.7, 1.0)], "bowling": ["cible", Color(1.0, 0.75, 0.25)],
+	"babyfoot": ["rythme", Color(0.4, 0.8, 1.0)], "flipper": ["rythme", Color(1.0, 0.4, 0.6)], "borne": ["rythme", Color(0.6, 0.5, 1.0)], "danse": ["rythme", Color(1.0, 0.3, 0.8)], "canap": ["rythme", Color(0.4, 1.0, 0.6)],
+}
+
+
+## Second-hand items travel as "id#condition" (orders, parcels, stock) until placed.
+static func base_id(id: String) -> String:
+	return fix_id(id)
+
+
+static func cond_of(id: String) -> String:
+	return id.get_slice("#", 1) if "#" in id else "bon"
+
+
+## Condition of a second-hand item: price factor, wear on arrival, how fast it wears.
+const CONDITIONS := {
+	"neuf": {"name": "Neuf", "mult": 1.0, "wear": 0.0, "rate": 0.8, "color": Color(0.2, 0.65, 0.35),
+		"desc": "Jamais servi, s'use lentement."},
+	"bon": {"name": "Très bon état", "mult": 0.75, "wear": 12.0, "rate": 1.0, "color": Color(0.25, 0.5, 0.9),
+		"desc": "Quelques rayures, rien de grave."},
+	"use": {"name": "Usé", "mult": 0.5, "wear": 50.0, "rate": 1.35, "color": Color(0.9, 0.55, 0.1),
+		"desc": "A vécu. S'abîme plus vite, à entretenir souvent."},
+	"hs": {"name": "À réparer", "mult": 0.3, "wear": 100.0, "rate": 1.5, "color": Color(0.85, 0.25, 0.2),
+		"desc": "En panne à l'arrivée : il faudra le réparer avant de gagner un sou."},
+}
+## New, from the "Le Bon Coup Pro" catalogue: always there, but dearer.
+const NEW_MARKUP := 1.35
+const SELLERS := ["Gégé59", "Brocante_Lulu", "JeanMi_du_Nord", "Mamie Arcade", "Le Roi du Flip", "DédéDéstock", "Sylvie_Vintage", "BarAvendre62", "Tonton_Flipper", "Karine_Débarras"]
+
+
+## Popularity stars (1..5) and how fast an attraction wears, for the shop.
+static func popularity(it: Dictionary) -> int:
+	return clampi(int(round((float(it.get("fun", 1.0)) - 0.6) * 5.0)), 1, 5)
+
+
+static func wear_label(it: Dictionary) -> String:
+	var w := float(it.get("wear", 2.0))
+	return "faible" if w < 2.0 else ("moyenne" if w < 4.0 else "forte")
+
+
 static func item(id: String) -> Dictionary:
-	return ITEMS.get(id, {})
+	return ITEMS.get(fix_id(id), {})
 
 
 static func level_for(points: float) -> int:

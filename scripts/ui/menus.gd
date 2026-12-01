@@ -48,7 +48,7 @@ func _ready() -> void:
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_title.pivot_offset = Vector2(700, 65)
 	add_child(_title)
-	_sub = UiTheme.label("Bar · Tabac · Loisirs — un hangar, des potes, et beaucoup de n'importe quoi.", 23, Color(0.75, 0.9, 1.0))
+	_sub = UiTheme.label("Bar · Jeux · Loisirs — un hangar, des potes, et beaucoup de n'importe quoi.", 23, Color(0.75, 0.9, 1.0))
 	_sub.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	_sub.position = Vector2(-700, 190)
 	_sub.size = Vector2(1400, 40)

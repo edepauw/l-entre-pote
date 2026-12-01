@@ -53,7 +53,7 @@ static func blend(path: String) -> Node3D:
 					g.roughness = 0.03
 					mi.set_surface_override_material(i, g)
 					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				"carotte", "led", "fronton":
+				"led", "neon_rose", "neon_juke", "neon_cote":
 					var e := (src as BaseMaterial3D).duplicate() as BaseMaterial3D
 					e.emission_energy_multiplier = 2.5
 					mi.set_surface_override_material(i, e)
@@ -82,8 +82,8 @@ static func build(id: String) -> Node3D:
 		var n := Node3D.new()
 		match model.substr(5):
 			"comptoir": _comptoir(n)
-			"vitrine": _vitrine(n)
-			"grattage": _grattage(n)
+			"etagere": _etagere(n)
+			"jukebox": _jukebox(n)
 			"poing": _poing(n)
 			"billard": _billard(n)
 			"babyfoot": _babyfoot(n)
@@ -97,6 +97,10 @@ static func build(id: String) -> Node3D:
 	var m := kenney(model, it.get("scale", 2.4))
 	if id == "pince":
 		m.rotation.y = PI
+		var w := Node3D.new()
+		w.add_child(m)
+		_pince(w, m)
+		return w
 	return m
 
 
@@ -144,19 +148,17 @@ static func _shadowed(n: Node3D) -> void:
 
 
 static func _comptoir(n: Node3D) -> void:
-	n.add_child(blend("bar/comptoir"))
+	var model := blend("bar/comptoir")
+	n.add_child(model)
 	var reg := kenney("deco/caisse", 1.0)
 	reg.position = Vector3(1.15, 1.05, -0.1)
 	reg.rotation.y = PI
 	n.add_child(reg)
-	for i in 4:
-		var bot := kenney(["food/wine-red", "food/soda-bottle", "food/wine-white"][i % 3], 0.6)
-		bot.position = Vector3(0.3 + i * 0.15, 1.05, -0.3)
-		n.add_child(bot)
-	for x in [-1.3, -1.1, 0.0]:
-		var g := kenney("food/glass", 0.5)
-		g.position = Vector3(x, 1.04, 0.2)
-		n.add_child(g)
+	# Taps, kegs, glasses and sink (see Bar). Build-mode ghosts get no Bar logic.
+	var bar := Bar.new()
+	bar.name = "Bar"
+	n.add_child(bar)
+	bar.setup(model)
 	# Three warm pendant lamps over the zinc.
 	var cord := _m(Color(0.05, 0.05, 0.05))
 	var shade := _m(Color(0.75, 0.55, 0.2), 0.3, 0.9)
@@ -176,15 +178,17 @@ static func _comptoir(n: Node3D) -> void:
 		n.add_child(sp)
 
 
-static func _vitrine(n: Node3D) -> void:
-	n.add_child(blend("bar/vitrine_tabac"))
-	var car := blend("bar/carotte")
-	car.position = Vector3(0, 2.55, 0)
-	n.add_child(car)
+static func _etagere(n: Node3D) -> void:
+	n.add_child(blend("bar/etagere_bar"))
+	# Neon "BAR" sign on top: the board is 1.3 x 0.5 m, the letters stay inside the tubes.
+	var sign := blend("bar/enseigne_bar")
+	sign.position = Vector3(0, 2.72, 0)
+	n.add_child(sign)
 	for side in [1.0, -1.0]:
-		var l := Geo.label(n, "TABAC", Vector3(0, 2.55, side * 0.1), 64, Color(1, 0.95, 0.85), 0.0 if side > 0 else PI, 0)
-		l.pixel_size = 0.0045
+		var l := Geo.label(n, "BAR", Vector3(0, 2.72, side * 0.05), 64, Color(1, 0.55, 0.85), 0.0 if side > 0 else PI, 0)
+		l.pixel_size = 0.0055
 		l.shaded = false
+		l.outline_size = 0
 	var glow := OmniLight3D.new()
 	glow.position = Vector3(0, 1.6, 0.6)
 	glow.light_color = Color(1, 0.85, 0.65)
@@ -193,11 +197,14 @@ static func _vitrine(n: Node3D) -> void:
 	n.add_child(glow)
 
 
-static func _grattage(n: Node3D) -> void:
-	n.add_child(blend("bar/grattage"))
-	var l := Geo.label(n, "GRATTE-CIEL", Vector3(0, 2.0, -0.11), 40, Color(0.25, 0.12, 0.02), 0.0, 0)
-	l.pixel_size = 0.004
-	l.shaded = false
+static func _jukebox(n: Node3D) -> void:
+	n.add_child(blend("bar/jukebox"))
+	var glow := OmniLight3D.new()
+	glow.position = Vector3(0, 1.1, 0.5)
+	glow.light_color = Color(1, 0.7, 0.4)
+	glow.light_energy = 0.6
+	glow.omni_range = 2.0
+	n.add_child(glow)
 
 
 static func _poing(n: Node3D) -> void:
@@ -231,8 +238,10 @@ static func _billard(n: Node3D) -> void:
 	rng.seed = 4
 	for i in cols.size():
 		var p := Vector3(-0.6, 0.96, 0) if i == 0 else Vector3(0.35 + (i % 4) * 0.09, 0.96, (i / 4 - 1) * 0.1 + rng.randf_range(-0.03, 0.03))
-		Geo.sphere(n, 0.045, p, _m(cols[i], 0.2))
-	Geo.cyl(n, 0.015, 1.4, Vector3(-0.2, 0.95, 0.3), _m(Color(0.8, 0.65, 0.4)), Vector3(0, 0, PI / 2 - 0.05))
+		var ball := Geo.sphere(n, 0.045, p, _m(cols[i], 0.2))
+		ball.name = "Ball%d" % i
+	var cue := Geo.cyl(n, 0.015, 1.4, Vector3(-0.2, 0.95, 0.3), _m(Color(0.8, 0.65, 0.4)), Vector3(0, 0, PI / 2 - 0.05))
+	cue.name = "Cue"
 	var lamp := Geo.box(n, Vector3(1.4, 0.15, 0.4), Vector3(0, 2.6, 0), _m(Color(0.1, 0.35, 0.15)))
 	lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	Geo.box(n, Vector3(1.3, 0.02, 0.35), Vector3(0, 2.52, 0), _glow(Color(1, 0.95, 0.75), 2.0))
@@ -260,12 +269,17 @@ static func _babyfoot(n: Node3D) -> void:
 	Geo.box(n, Vector3(1.2, 0.02, 0.7), Vector3(0, 0.95, 0), _m(Color(0.2, 0.6, 0.25)))
 	var chrome := _m(Color(0.8, 0.8, 0.85), 0.2, 0.9)
 	for i in 8:
-		var x := -0.52 + i * 0.15
-		Geo.cyl(n, 0.012, 1.3, Vector3(x, 1.02, 0), chrome, Vector3(PI / 2, 0, 0))
-		var col := Color(0.85, 0.15, 0.15) if i in [0, 1, 3, 5] else Color(0.15, 0.3, 0.85)
+		var red := i in [0, 1, 3, 5]
+		var rod := Node3D.new()
+		rod.name = "Rod%d" % i
+		rod.position = Vector3(-0.52 + i * 0.15, 1.02, 0)
+		n.add_child(rod)
+		Geo.cyl(rod, 0.012, 1.3, Vector3.ZERO, chrome, Vector3(PI / 2, 0, 0))
+		var col := Color(0.85, 0.15, 0.15) if red else Color(0.15, 0.3, 0.85)
 		for k in 3:
-			Geo.box(n, Vector3(0.04, 0.14, 0.05), Vector3(x, 0.97, -0.22 + k * 0.22), _m(col))
-		Geo.cyl(n, 0.03, 0.1, Vector3(x, 1.02, 0.7 if i % 2 == 0 else -0.7), _m(Color(0.1, 0.1, 0.1)), Vector3(PI / 2, 0, 0))
+			Geo.box(rod, Vector3(0.04, 0.1, 0.05), Vector3(0, -0.04, -0.22 + k * 0.22), _m(col))
+			Geo.sphere(rod, 0.022, Vector3(0, 0.02, -0.22 + k * 0.22), _m(Color(0.95, 0.78, 0.6)))
+		Geo.cyl(rod, 0.03, 0.1, Vector3(0, 0, 0.7 if red else -0.7), _m(Color(0.1, 0.1, 0.1)), Vector3(PI / 2, 0, 0))
 	_shadowed(n)
 
 
@@ -306,11 +320,16 @@ static func _bowling(n: Node3D) -> void:
 		Geo.box(n, Vector3(0.04, 0.005, 0.25), Vector3(-0.45 + i * 0.15, 0.105, 2.5), _m(Color(0.3, 0.15, 0.1)))
 	var white := _m(Color(0.97, 0.97, 0.95), 0.3)
 	var rowz := [-5.2, -5.45, -5.7, -5.95]
+	var pin_i := 0
 	for r in 4:
 		for k in r + 1:
-			var x := (k - r * 0.5) * 0.25
-			Geo.cyl(n, 0.055, 0.38, Vector3(x, 0.29, rowz[r]), white, Vector3.ZERO, 0.03)
-			Geo.cyl(n, 0.058, 0.03, Vector3(x, 0.38, rowz[r]), _m(Color(0.85, 0.1, 0.1)))
+			var pin := Node3D.new()
+			pin.name = "Pin%d" % pin_i
+			pin_i += 1
+			pin.position = Vector3((k - r * 0.5) * 0.25, 0.1, rowz[r])
+			n.add_child(pin)
+			Geo.cyl(pin, 0.055, 0.38, Vector3(0, 0.19, 0), white, Vector3.ZERO, 0.03)
+			Geo.cyl(pin, 0.058, 0.03, Vector3(0, 0.28, 0), _m(Color(0.85, 0.1, 0.1)))
 	Geo.box(n, Vector3(2.2, 1.0, 0.6), Vector3(0, 1.3, -6.3), _m(Color(0.1, 0.1, 0.15)))
 	Geo.box(n, Vector3(2.2, 0.1, 0.4), Vector3(0, 0.82, -6.2), _glow(Color(1, 0.4, 0.8), 2.0))
 	Geo.box(n, Vector3(0.5, 0.6, 0.9), Vector3(0.75, 0.3, 5.9), _m(Color(0.2, 0.2, 0.3)))
@@ -359,3 +378,88 @@ static func _disco(n: Node3D) -> void:
 	ball.name = "Ball"
 	Geo.box(n, Vector3(0.04, 0.04, 0.4), Vector3(0, 2.85, 0.18), metal)
 	_shadowed(n)
+
+
+## The claw machine: the model's own claw is cut out (shader) and replaced by one that
+## moves, plus plushies in the pit.
+static func _pince(n: Node3D, model: Node3D) -> void:
+	var cut := Geo.shader("res://shaders/cutout.gdshader")
+	for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		if mi.name != "claw-machine":
+			continue
+		for si in mi.mesh.get_surface_count():
+			var base := mi.mesh.surface_get_material(si) as StandardMaterial3D
+			if base == null:
+				continue
+			var sm := ShaderMaterial.new()
+			sm.shader = cut
+			sm.set_shader_parameter("tex", base.albedo_texture)
+			sm.set_shader_parameter("tint", base.albedo_color)
+			sm.set_shader_parameter("cut_min", Vector3(-0.118, 0.325, -0.118))
+			sm.set_shader_parameter("cut_max", Vector3(0.118, 0.555, 0.118))
+			mi.set_surface_override_material(si, sm)
+	var metal := _m(Color(0.82, 0.84, 0.9), 0.25, 0.85)
+	var claw := Node3D.new()
+	claw.name = "Claw"
+	claw.position = Vector3(0, 1.43, 0)
+	n.add_child(claw)
+	Geo.box(claw, Vector3(0.12, 0.04, 0.12), Vector3.ZERO, _m(Color(0.3, 0.3, 0.34), 0.4, 0.6))
+	var rod := Node3D.new()
+	rod.name = "Rod"
+	rod.scale = Vector3(1, 0.09, 1)
+	rod.position.y = -0.045
+	claw.add_child(rod)
+	Geo.cyl(rod, 0.01, 1.0, Vector3.ZERO, metal)
+	var head := Node3D.new()
+	head.name = "Head"
+	head.position.y = -0.09
+	claw.add_child(head)
+	Geo.cyl(head, 0.055, 0.07, Vector3(0, -0.035, 0), metal, Vector3.ZERO, 0.03)
+	Geo.sphere(head, 0.03, Vector3(0, -0.075, 0), _m(Color(1.0, 0.45, 0.3), 0.4))
+	for i in 3:
+		var arm := Node3D.new()
+		arm.rotation.y = TAU * i / 3.0
+		head.add_child(arm)
+		var pr := Node3D.new()
+		pr.name = "Prong%d" % i
+		pr.position = Vector3(0, -0.06, 0.045)
+		pr.rotation.x = 0.55
+		arm.add_child(pr)
+		Geo.box(pr, Vector3(0.025, 0.12, 0.018), Vector3(0, -0.06, 0), metal)
+		var tip := Geo.box(pr, Vector3(0.025, 0.05, 0.018), Vector3(0, -0.13, -0.018), metal)
+		tip.rotation.x = 0.7
+	# The chute to the prize door (on the model's door side, -X here).
+	var glass := Geo.std(Color(0.7, 0.85, 1.0, 0.35), 0.1)
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var chute := Geo.box(n, Vector3(0.22, 0.24, 0.24), Vector3(-0.36, 0.78, 0.0), glass)
+	chute.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77
+	var placed: Array[Vector2] = []
+	var cols := [Color(1.0, 0.55, 0.7), Color(0.55, 0.8, 1.0), Color(1.0, 0.85, 0.35), Color(0.6, 0.95, 0.55), Color(0.85, 0.6, 1.0), Color(1.0, 0.6, 0.35)]
+	var count := 0
+	for _try in 300:
+		if count >= 9:
+			break
+		var p := Vector2(rng.randf_range(-0.18, 0.42), rng.randf_range(-0.42, 0.42))
+		var ok := true
+		for q in placed:
+			if q.distance_to(p) < 0.17:
+				ok = false
+		if not ok:
+			continue
+		placed.append(p)
+		var plush := Node3D.new()
+		plush.name = "Prize%d" % count
+		plush.position = Vector3(p.x, 0.65, p.y)
+		plush.rotation.y = rng.randf() * TAU
+		n.add_child(plush)
+		var c: Color = cols[count % cols.size()]
+		var fur := _m(c, 0.95)
+		Geo.sphere(plush, 0.075, Vector3(0, 0.07, 0), fur, Vector3(1, 0.9, 1))
+		Geo.sphere(plush, 0.058, Vector3(0, 0.17, 0.0), fur)
+		for sx in [-1.0, 1.0]:
+			Geo.sphere(plush, 0.022, Vector3(sx * 0.04, 0.22, 0), fur)
+			Geo.sphere(plush, 0.008, Vector3(sx * 0.02, 0.18, 0.052), _m(Color(0.05, 0.05, 0.05)))
+		Geo.sphere(plush, 0.022, Vector3(0, 0.155, 0.05), _m(c.lightened(0.5), 0.9))
+		count += 1

@@ -49,7 +49,7 @@ static func std(c: Color, rough := 0.8, metal := 0.0, emit := Color(0, 0, 0), em
 ## Stylized surfaces (shaders/surface.gdshader): flat colours, clean patterns, soft bevels.
 ## pattern: 0 flat, 1 bricks, 2 checker tiles, 3 planks, 4 corrugated, 5 slabs.
 const SURF := {
-	"hangar": {"pattern": 5, "a": Color(0.6, 0.62, 0.66), "b": Color(0.57, 0.59, 0.63), "j": Color(0.47, 0.49, 0.53), "cell": Vector2(3.0, 3.0), "joint": 0.015, "vary": 0.02, "rough": 0.75},
+	"hangar": {"pattern": 8, "a": Color(0.6, 0.61, 0.63), "b": Color(0.52, 0.52, 0.5), "j": Color(0.42, 0.4, 0.36), "rough": 0.8},
 	"beton": {"pattern": 5, "a": Color(0.74, 0.75, 0.78), "b": Color(0.7, 0.71, 0.74), "j": Color(0.6, 0.61, 0.64), "cell": Vector2(1.0, 1.0), "joint": 0.008, "vary": 0.02, "rough": 0.35},
 	"brique": {"pattern": 1, "a": Color(0.8, 0.4, 0.29), "b": Color(0.72, 0.34, 0.25), "j": Color(0.93, 0.86, 0.76), "cell": Vector2(0.5, 0.2), "joint": 0.016, "vary": 0.05, "rough": 0.9},
 	"tole": {"pattern": 4, "a": Color(0.42, 0.62, 0.62), "cell": Vector2(0.3, 0.3), "rough": 0.5, "metal": 0.2},
@@ -65,10 +65,13 @@ const SURF := {
 
 
 static func surf(kind: String, tint := Color(1, 1, 1), _tile := -1.0) -> ShaderMaterial:
-	var key := "s%s_%s" % [kind, tint.to_html()]
+	return surf_from("s%s_%s" % [kind, tint.to_html()], SURF[kind], tint)
+
+
+## A surface material from a pattern description (SURF entry, wallpaper, floor).
+static func surf_from(key: String, d: Dictionary, tint := Color(1, 1, 1)) -> ShaderMaterial:
 	if _mat_cache.has(key):
 		return _mat_cache[key]
-	var d: Dictionary = SURF[kind]
 	var m := ShaderMaterial.new()
 	m.shader = shader("res://shaders/surface.gdshader")
 	m.set_shader_parameter("pattern", d.pattern)

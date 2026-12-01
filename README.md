@@ -1,6 +1,6 @@
 # L'Entre-Potes
 
-Bar · Tabac · Loisirs. Tu reprends un petit bar-tabac installé dans un coin d'un immense hangar. Le jeu se joue à la première personne.
+Bar · Jeux · Loisirs. Tu reprends un petit bar de quartier installé dans un coin d'un immense hangar. Le jeu se joue à la première personne.
 Déballe les colis, place les attractions, tourne la pancarte « OUVERT » et fais tourner la boutique de 16 h à 2 h du matin.
 
 ## Comment on joue
@@ -59,7 +59,7 @@ blender -b -P tools/blender/deco_props.py -- models/deco
 ## Crédits
 
 - Personnages : kit modulaire maison (`tools/blender/characters.py`), tirés au hasard par `PoteGen` ; squelette et animations repris de Kenney Mini Characters (CC0).
-- Comptoir, vitrine à tabac, grattage, carotte et déco du hangar : modélisés dans Blender (`tools/blender/bar_props.py`, `tools/blender/deco_props.py`).
+- Comptoir, étagère à bouteilles, enseigne « BAR », juke-box et déco du hangar : modélisés dans Blender (`tools/blender/bar_props.py`, `tools/blender/deco_props.py`).
 - Autres modèles 3D : [Kenney](https://kenney.nl) (Mini Arcade, Furniture Kit, Food Kit), licence CC0.
 - Bruits de pas : Kenney Impact Sounds, licence CC0.
 - Sons et musique : synthétisés dans le jeu.

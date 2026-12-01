@@ -7,6 +7,7 @@ extends Node3D
 const SCALE := 2.6
 
 var anim: AnimationPlayer
+var life: PoteLife
 var tag: Label3D
 var _current := ""
 var _hold := 0.0
@@ -18,8 +19,20 @@ func setup(model_name: String, tag_text := "", tag_color := Color(1, 1, 1)) -> v
 	add_child(inst)
 	for ap: AnimationPlayer in inst.find_children("*", "AnimationPlayer", true, false):
 		anim = ap
+	life = PoteLife.new()
+	var alt: String = inst.get_meta("alt_mouth", "")
 	for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		var n := String(mi.name)
+		if n.begins_with("eyes__"):
+			life.eyes.append(mi)
+		elif n == alt:
+			life.mouth_alt = mi
+		elif n.begins_with("mouth__"):
+			life.mouth = mi
+	var skels := inst.find_children("*", "Skeleton3D", true, false)
+	if skels.size() > 0:
+		skels[0].add_child(life)
 	if tag_text != "":
 		tag = Label3D.new()
 		tag.text = tag_text
@@ -43,6 +56,15 @@ func play(anim_name: String, blend := 0.2) -> void:
 	if not anim.has_animation(anim_name):
 		return
 	_current = anim_name
+	if life:
+		if anim_name in ["idle", "walk", "sprint", "crouch"]:
+			life.relaxed_target = Vector2(1, 1)
+		elif anim_name in ["holding-right", "interact-right", "attack-melee-right", "holding-right-shoot"]:
+			life.relaxed_target = Vector2(0, 1)
+		elif anim_name in ["holding-left", "interact-left", "attack-melee-left"]:
+			life.relaxed_target = Vector2(1, 0)
+		else:
+			life.relaxed_target = Vector2(0, 0)
 	var a := anim.get_animation(anim_name)
 	if anim_name in ["idle", "walk", "sprint", "crouch", "holding-right"]:
 		a.loop_mode = Animation.LOOP_LINEAR
@@ -59,6 +81,8 @@ func gesture(anim_name: String, duration := 1.0) -> void:
 
 ## speed in m/s on the ground.
 func locomote(speed: float, crouched := false) -> void:
+	if life:
+		life.speed = speed
 	if crouched:
 		play("crouch")
 	elif speed > 4.0:

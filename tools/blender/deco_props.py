@@ -156,9 +156,43 @@ def caisse():
     box("tete", (0.24, 0.08, 0.12), (0, 0.1, 0.26), body, 0.02, 3)
     box("ecran", (0.18, 0.01, 0.06), (0, 0.055, 0.27), screen)
     box("tiroir", (0.38, 0.02, 0.08), (0, -0.18, 0.06), mat("tiroir", (0.85, 0.85, 0.88, 1), metal=0.4, rough=0.35), 0.01)
+    # Customer display on a little pole, facing the room (+Y, the back of the till).
+    cyl("pied_afficheur", 0.012, 0.16, (0.12, 0.13, 0.36), body)
+    box("afficheur", (0.16, 0.04, 0.07), (0.12, 0.13, 0.46), body, 0.01)
+    box("ecran_client", (0.13, 0.005, 0.045), (0.12, 0.152, 0.46), screen)
     export("caisse")
 
 
+def mange_debout():
+    reset()
+    top = mat("plateau", (0.62, 0.36, 0.18, 1), rough=0.4)
+    edge = mat("chant", (0.45, 0.25, 0.12, 1), rough=0.5)
+    metal = mat("pied", (0.12, 0.12, 0.13, 1), metal=0.7, rough=0.35)
+    cyl("plateau", 0.38, 0.045, (0, 0, 1.08), top, verts=32)
+    cyl("chant", 0.385, 0.02, (0, 0, 1.05), edge, verts=32)
+    cyl("colonne", 0.035, 1.04, (0, 0, 0.54), metal, verts=16)
+    cyl("base", 0.24, 0.03, (0, 0, 0.015), metal, verts=24)
+    cyl("repose", 0.18, 0.012, (0, 0, 0.32), metal, verts=24)
+    export("mange_debout")
+
+
+def cartons():
+    reset()
+    kraft = mat("kraft", (0.78, 0.6, 0.38, 1), rough=0.85)
+    tape = mat("scotch", (0.9, 0.82, 0.55, 1), rough=0.5)
+    layout = [((0, 0, 0), (0.6, 0.45, 0.4), 0.1), ((0.62, 0.05, 0), (0.5, 0.5, 0.45), -0.2), ((0.3, -0.5, 0), (0.55, 0.45, 0.5), 0.3),
+              ((0.1, 0.0, 0.4), (0.5, 0.4, 0.35), 0.4), ((0.6, -0.1, 0.45), (0.4, 0.4, 0.3), -0.1), ((0.35, -0.2, 0.78), (0.45, 0.35, 0.3), 0.2),
+              ((-0.55, -0.3, 0), (0.45, 0.6, 0.35), 0.6)]
+    for (x, y, z), (sx, sy, sz), r in layout:
+        b = box("carton", (sx, sy, sz), (x, y, z + sz / 2), kraft, 0.01)
+        b.rotation_euler = (0, 0, r)
+        t = box("scotch", (sx + 0.004, 0.08, sz + 0.004), (x, y, z + sz / 2), tape)
+        t.rotation_euler = (0, 0, r)
+    export("cartons")
+
+
+mange_debout()
+cartons()
 suspension()
 extincteur()
 horloge()

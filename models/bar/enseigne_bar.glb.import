@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bmf5un16xvt1s"
-path="res://.godot/imported/vitrine_tabac.glb-f844ba803927c9d49a63a70e645ec25e.scn"
+uid="uid://jmjyb0ajbno0"
+path="res://.godot/imported/enseigne_bar.glb-a1cf9c7ce3b9e4bd34a9d316f1d9d48b.scn"
 
 [deps]
 
-source_file="res://models/bar/vitrine_tabac.glb"
-dest_files=["res://.godot/imported/vitrine_tabac.glb-f844ba803927c9d49a63a70e645ec25e.scn"]
+source_file="res://models/bar/enseigne_bar.glb"
+dest_files=["res://.godot/imported/enseigne_bar.glb-a1cf9c7ce3b9e4bd34a9d316f1d9d48b.scn"]
 
 [params]
 

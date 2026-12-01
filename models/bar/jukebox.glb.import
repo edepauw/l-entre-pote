@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://c00rkwp6i7bic"
-path="res://.godot/imported/carotte.glb-fc4f11a7f1aa32ffec96968e2bc7016c.scn"
+uid="uid://dshemu43wmrxo"
+path="res://.godot/imported/jukebox.glb-593b9f8a5bd1d3a90a6dbba6bf6db137.scn"
 
 [deps]
 
-source_file="res://models/bar/carotte.glb"
-dest_files=["res://.godot/imported/carotte.glb-fc4f11a7f1aa32ffec96968e2bc7016c.scn"]
+source_file="res://models/bar/jukebox.glb"
+dest_files=["res://.godot/imported/jukebox.glb-593b9f8a5bd1d3a90a6dbba6bf6db137.scn"]
 
 [params]
 

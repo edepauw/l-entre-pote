@@ -1,0 +1,1102 @@
+class_name PhoneUI
+extends Control
+
+## What the phone's screen shows (rendered in a SubViewport on the 3D phone).
+## Home screen with widgets and app icons, and the apps: Le Bon Coup (attractions & déco),
+## Brass'Express (kegs & glasses), Messages, Mes Sous (bank), Job & Potes, Avis.
+
+const W := 450
+const H := 975
+const TOP := 46            # status bar
+const BOTTOM := 34         # home indicator
+
+const APPS := [
+	["shop", "Le Bon Coup", Color(0.96, 0.42, 0.16)],
+	["brass", "Brass'Express", Color(0.98, 0.76, 0.12)],
+	["sms", "Messages", Color(0.2, 0.78, 0.35)],
+	["bank", "Mes Sous", Color(0.1, 0.45, 0.35)],
+	["jobs", "Job & Potes", Color(0.25, 0.55, 0.95)],
+	["avis", "Avis", Color(0.92, 0.25, 0.35)],
+	["travaux", "Gros Bras", Color(0.35, 0.36, 0.42)],
+]
+
+var phone: Node
+var app := "home"
+var thread := ""
+var _page: Control
+var _banner: Control
+var _banner_t := 0.0
+var _shop_filter := "attraction"
+var _clock: Label
+
+
+func _ready() -> void:
+	size = Vector2(W, H)
+	clip_contents = true
+	theme = UiTheme.get_theme()
+	var wall := Painter.new(_draw_wallpaper)
+	wall.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(wall)
+	_page = Control.new()
+	_page.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_page)
+	var status := Painter.new(_draw_status)
+	status.set_anchors_preset(Control.PRESET_FULL_RECT)
+	status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(status)
+	var home_bar := Button.new()
+	home_bar.flat = true
+	home_bar.position = Vector2(W * 0.5 - 90, H - BOTTOM)
+	home_bar.size = Vector2(180, BOTTOM)
+	home_bar.focus_mode = Control.FOCUS_NONE
+	home_bar.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	home_bar.add_theme_stylebox_override("hover", StyleBoxEmpty.new())
+	home_bar.add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
+	home_bar.pressed.connect(func() -> void: open_app("home"))
+	add_child(home_bar)
+	_banner = Control.new()
+	_banner.visible = false
+	add_child(_banner)
+	Game.message.connect(_on_message)
+	Game.money_changed.connect(func(_a: int, _d: int) -> void: _refresh_soon())
+	open_app("home")
+
+
+func _process(delta: float) -> void:
+	if app == "home" and is_instance_valid(_clock):
+		_clock.text = Game.clock_text()
+	for c in get_children():
+		if c is Painter:
+			c.queue_redraw()
+	if _banner_t > 0.0:
+		_banner_t -= delta
+		var k := clampf(minf(_banner_t, 3.6 - _banner_t) * 4.0, 0.0, 1.0)
+		_banner.position.y = lerpf(-120.0, TOP + 4.0, k)
+		_banner.visible = _banner_t > 0.0
+
+
+var _pending := false
+
+
+func _refresh_soon() -> void:
+	if _pending or not (phone and phone.opened):
+		return
+	_pending = true
+	await get_tree().process_frame
+	_pending = false
+	open_app(app)
+
+
+# ---------------------------------------------------------------- navigation
+
+func open_app(a: String) -> void:
+	app = a
+	for c in _page.get_children():
+		_page.remove_child(c)
+		c.queue_free()
+	match a:
+		"home": _home()
+		"shop": _shop()
+		"brass": _brass()
+		"sms": _sms()
+		"thread": _thread()
+		"bank": _bank()
+		"jobs": _jobs()
+		"avis": _avis()
+		"travaux": _travaux()
+
+
+func back() -> void:
+	if app == "thread":
+		open_app("sms")
+	elif app != "home":
+		open_app("home")
+
+
+# ---------------------------------------------------------------- drawing helpers
+
+class Painter extends Control:
+	var fn: Callable
+
+	func _init(f: Callable) -> void:
+		fn = f
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		fn.call(self)
+
+
+static func font(bold := false) -> Font:
+	return UiTheme.display_font() if bold else UiTheme.body_font()
+
+
+static func lbl(text: String, sz: int, col: Color, bold := false, wrap := false) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_override("font", font(bold))
+	l.add_theme_font_size_override("font_size", sz)
+	l.add_theme_color_override("font_color", col)
+	if wrap:
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return l
+
+
+static func flat(bg: Color, r := 18, pad := 14) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.set_corner_radius_all(r)
+	s.content_margin_left = pad
+	s.content_margin_right = pad
+	s.content_margin_top = pad * 0.75
+	s.content_margin_bottom = pad * 0.75
+	s.anti_aliasing = true
+	return s
+
+
+static func pill(text: String, bg: Color, fg := Color.WHITE, sz := 17) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_override("font", font(true))
+	b.add_theme_font_size_override("font_size", sz)
+	b.add_theme_color_override("font_color", fg)
+	b.add_theme_color_override("font_hover_color", fg)
+	b.add_theme_color_override("font_pressed_color", fg)
+	b.add_theme_color_override("font_disabled_color", Color(0.38, 0.38, 0.42))
+	b.add_theme_stylebox_override("normal", flat(bg, 22, 18))
+	b.add_theme_stylebox_override("hover", flat(bg.lightened(0.12), 22, 18))
+	b.add_theme_stylebox_override("pressed", flat(bg.darkened(0.15), 22, 18))
+	b.add_theme_stylebox_override("disabled", flat(Color(0.75, 0.75, 0.77), 22, 18))
+	b.custom_minimum_size = Vector2(0, 40)
+	return b
+
+
+func _draw_wallpaper(c: Control) -> void:
+	if app != "home":
+		c.draw_rect(Rect2(0, 0, W, H), Color(0.95, 0.95, 0.96))
+		return
+	# Sunset over the hangar: our own wallpaper.
+	var steps := 24
+	for i in steps:
+		var t := float(i) / steps
+		var col := Color(0.32, 0.2, 0.55).lerp(Color(1.0, 0.55, 0.3), t)
+		c.draw_rect(Rect2(0, H * t, W, H / float(steps) + 1), col)
+	c.draw_circle(Vector2(W * 0.68, H * 0.6), 120, Color(1.0, 0.82, 0.45, 0.9))
+	c.draw_circle(Vector2(W * 0.68, H * 0.6), 150, Color(1.0, 0.82, 0.45, 0.18))
+	var hangar := PackedVector2Array([Vector2(0, H * 0.74), Vector2(W * 0.18, H * 0.66), Vector2(W * 0.62, H * 0.66), Vector2(W * 0.8, H * 0.74), Vector2(W, H * 0.74), Vector2(W, H), Vector2(0, H)])
+	c.draw_colored_polygon(hangar, Color(0.14, 0.1, 0.2))
+	for i in 5:
+		c.draw_rect(Rect2(W * 0.22 + i * 48, H * 0.7, 30, 16), Color(1.0, 0.8, 0.4, 0.85))
+	for i in 18:
+		var p := Vector2(fmod(i * 97.0, W), fmod(i * 53.0, H * 0.35) + 60)
+		c.draw_circle(p, 1.6, Color(1, 1, 1, 0.6))
+
+
+func _draw_status(c: Control) -> void:
+	var dark := app != "home"
+	var fg := Color(0.08, 0.08, 0.1) if dark and app != "home" else Color.WHITE
+	if app != "home":
+		fg = Color.WHITE if _header_dark() else Color(0.08, 0.08, 0.1)
+	var f := font(true)
+	c.draw_string(f, Vector2(30, 31), Game.clock_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, 19, fg)
+	# Front camera pill.
+	c.draw_rect(Rect2(W * 0.5 - 52, 10, 104, 28), Color.BLACK)
+	c.draw_circle(Vector2(W * 0.5 - 52, 24), 14, Color.BLACK)
+	c.draw_circle(Vector2(W * 0.5 + 52, 24), 14, Color.BLACK)
+	c.draw_circle(Vector2(W * 0.5 + 44, 24), 6, Color(0.12, 0.14, 0.22))
+	# Signal, network, battery (drains through the night).
+	for i in 4:
+		var h := 6.0 + i * 3.5
+		c.draw_rect(Rect2(W - 150 + i * 7, 30 - h, 5, h), fg)
+	c.draw_string(f, Vector2(W - 118, 31), "5G", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, fg)
+	var batt := clampf(1.0 - Game.night_progress() * 0.75, 0.05, 1.0)
+	var r := Rect2(W - 82, 15, 40, 19)
+	c.draw_rect(r, fg, false, 2.0)
+	c.draw_rect(Rect2(r.end.x + 1, 21, 3, 7), fg)
+	c.draw_rect(Rect2(r.position + Vector2(3, 3), Vector2((r.size.x - 6) * batt, r.size.y - 6)), UiTheme.GOOD if batt > 0.25 else UiTheme.BAD)
+	# Home indicator.
+	c.draw_rect(Rect2(W * 0.5 - 70, H - 16, 140, 6), Color(fg, 0.85))
+
+
+func _header_dark() -> bool:
+	return app in ["shop", "sms", "thread", "bank", "jobs", "avis", "brass", "travaux"]
+
+
+## App icon: rounded square with a drawn glyph.
+static func draw_icon(c: Control, id: String, r: Rect2, col: Color) -> void:
+	var sb := flat(col, int(r.size.x * 0.26), 0)
+	c.draw_style_box(sb, r)
+	var hl := flat(Color(1, 1, 1, 0.16), int(r.size.x * 0.26), 0)
+	c.draw_style_box(hl, Rect2(r.position, Vector2(r.size.x, r.size.y * 0.5)))
+	var m := r.get_center()
+	var s := r.size.x / 78.0
+	var w := Color.WHITE
+	match id:
+		"shop":
+			var tag := PackedVector2Array([m + Vector2(-22, -14) * s, m + Vector2(10, -14) * s, m + Vector2(24, 0) * s, m + Vector2(10, 14) * s, m + Vector2(-22, 14) * s])
+			c.draw_colored_polygon(tag, w)
+			c.draw_circle(m + Vector2(12, 0) * s, 4 * s, col)
+			c.draw_string(font(true), m + Vector2(-19, 8) * s, "€", HORIZONTAL_ALIGNMENT_LEFT, -1, int(22 * s), col)
+		"brass":
+			c.draw_rect(Rect2(m + Vector2(-16, -12) * s, Vector2(26, 32) * s), Color(1, 1, 1, 0.95))
+			c.draw_rect(Rect2(m + Vector2(-13, -4) * s, Vector2(20, 21) * s), Color(0.95, 0.6, 0.1))
+			c.draw_arc(m + Vector2(12, 4) * s, 8 * s, -PI / 2, PI / 2, 12, w, 4 * s)
+			for k in 3:
+				c.draw_circle(m + Vector2(-12 + k * 9, -14) * s, 7 * s, w)
+		"sms":
+			c.draw_circle(m + Vector2(0, -3) * s, 22 * s, w)
+			c.draw_colored_polygon(PackedVector2Array([m + Vector2(-14, 10) * s, m + Vector2(-20, 24) * s, m + Vector2(-2, 16) * s]), w)
+			for k in 3:
+				c.draw_circle(m + Vector2(-9 + k * 9, -3) * s, 3 * s, col)
+		"bank":
+			c.draw_circle(m, 22 * s, Color(1.0, 0.82, 0.3))
+			c.draw_circle(m, 17 * s, Color(1.0, 0.72, 0.15))
+			c.draw_string(font(true), m + Vector2(-9, 10) * s, "€", HORIZONTAL_ALIGNMENT_LEFT, -1, int(28 * s), Color(0.55, 0.35, 0.05))
+		"jobs":
+			c.draw_circle(m + Vector2(-10, -8) * s, 9 * s, w)
+			c.draw_circle(m + Vector2(12, -6) * s, 8 * s, Color(1, 1, 1, 0.8))
+			c.draw_rect(Rect2(m + Vector2(-22, 4) * s, Vector2(24, 16) * s), w)
+			c.draw_rect(Rect2(m + Vector2(2, 6) * s, Vector2(20, 14) * s), Color(1, 1, 1, 0.8))
+		"avis":
+			c.draw_colored_polygon(star(m, 24 * s, 10 * s), w)
+		"travaux":
+			# Hard hat over a little brick wall.
+			for k in 3:
+				c.draw_rect(Rect2(m + Vector2(-24 + k * 17, 8) * s, Vector2(14, 8) * s), Color(0.9, 0.45, 0.3))
+				c.draw_rect(Rect2(m + Vector2(-16 + k * 17, 18) * s, Vector2(14, 8) * s), Color(0.9, 0.45, 0.3))
+			c.draw_circle(m + Vector2(0, -4) * s, 18 * s, Color(1.0, 0.8, 0.15))
+			c.draw_rect(Rect2(m + Vector2(-18, -4) * s, Vector2(36, 8) * s), col)
+			c.draw_rect(Rect2(m + Vector2(-26, -2) * s, Vector2(52, 6) * s), Color(1.0, 0.8, 0.15))
+		"photo":
+			c.draw_rect(Rect2(m + Vector2(-22, -12) * s, Vector2(44, 30) * s), w)
+			c.draw_circle(m + Vector2(0, 3) * s, 10 * s, col)
+
+
+static func star(center: Vector2, r_out: float, r_in: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i in 10:
+		var a := -PI / 2 + i * PI / 5
+		var r := r_out if i % 2 == 0 else r_in
+		pts.append(center + Vector2(cos(a), sin(a)) * r)
+	return pts
+
+
+static func draw_stars(c: Control, pos: Vector2, rating: float, sz: float, col := Color(1.0, 0.75, 0.1)) -> void:
+	for i in 5:
+		var center := pos + Vector2(i * sz * 1.15 + sz * 0.5, sz * 0.5)
+		c.draw_colored_polygon(star(center, sz * 0.5, sz * 0.22), Color(0.82, 0.82, 0.85))
+		var fill := clampf(rating - i, 0.0, 1.0)
+		if fill > 0.0:
+			if fill >= 0.99:
+				c.draw_colored_polygon(star(center, sz * 0.5, sz * 0.22), col)
+			else:
+				c.draw_colored_polygon(star(center, sz * 0.5 * fill + sz * 0.1, sz * 0.22 * fill), col)
+
+
+static func avatar_color(name: String) -> Color:
+	var h := float(absi(hash(name)) % 360) / 360.0
+	return Color.from_hsv(h, 0.55, 0.85)
+
+
+# ---------------------------------------------------------------- home
+
+func _home() -> void:
+	var clock := lbl(Game.clock_text(), 86, Color.WHITE, true)
+	_clock = clock
+	clock.position = Vector2(0, 64)
+	clock.size = Vector2(W, 100)
+	clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	clock.add_theme_constant_override("shadow_offset_y", 3)
+	clock.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.3))
+	_page.add_child(clock)
+	var sub := lbl("Jour %d · %s" % [Game.day, "OUVERT" if Game.is_open else "fermé"], 20, Color(1, 1, 1, 0.9))
+	sub.position = Vector2(0, 162)
+	sub.size = Vector2(W, 30)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_page.add_child(sub)
+	# Bar widget: money, kegs and glasses at a glance.
+	var wdg := PanelContainer.new()
+	wdg.add_theme_stylebox_override("panel", flat(Color(0.08, 0.06, 0.12, 0.55), 26, 18))
+	wdg.position = Vector2(24, 212)
+	wdg.size = Vector2(W - 48, 0)
+	_page.add_child(wdg)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	wdg.add_child(v)
+	var top := HBoxContainer.new()
+	v.add_child(top)
+	var t1 := lbl("L'ENTRE-POTES", 17, Color(1, 1, 1, 0.7), true)
+	t1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(t1)
+	top.add_child(lbl(Game.fmt(Game.money), 22, UiTheme.GOLD, true))
+	var bars := Painter.new(_draw_kegs_widget)
+	bars.custom_minimum_size = Vector2(W - 84, 92)
+	v.add_child(bars)
+	# Icon grid.
+	var cols := 4
+	var cell := Vector2((W - 32) / float(cols), 118)
+	for i in APPS.size():
+		var a: Array = APPS[i]
+		var b := Button.new()
+		b.flat = true
+		b.focus_mode = Control.FOCUS_NONE
+		b.position = Vector2(16 + (i % cols) * cell.x, 420 + (i / cols) * cell.y)
+		b.size = cell
+		for st in ["normal", "hover", "pressed", "focus"]:
+			b.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+		b.pressed.connect(open_app.bind(a[0]))
+		var id: String = a[0]
+		var col: Color = a[2]
+		var name: String = a[1]
+		var ic := Painter.new(func(c: Control) -> void:
+			var r := Rect2(Vector2((cell.x - 78) * 0.5, 4), Vector2(78, 78))
+			if (c.get_parent() as Button).is_hovered():
+				r = r.grow(3)
+			draw_icon(c, id, r, col)
+			if id == "sms" and Game.unread() > 0:
+				var bp := r.position + Vector2(r.size.x - 6, 6)
+				c.draw_circle(bp, 14, Color(0.95, 0.2, 0.2))
+				c.draw_string(font(true), bp + Vector2(-6 if Game.unread() < 10 else -11, 7), str(Game.unread()), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color.WHITE)
+			c.draw_string_outline(font(true), Vector2(0, 106), name, HORIZONTAL_ALIGNMENT_CENTER, cell.x, 16, 6, Color(0.1, 0.05, 0.15, 0.85))
+			c.draw_string(font(true), Vector2(0, 106), name, HORIZONTAL_ALIGNMENT_CENTER, cell.x, 16, Color.WHITE))
+		ic.size = cell
+		b.add_child(ic)
+		_page.add_child(b)
+
+
+func _draw_kegs_widget(c: Control) -> void:
+	var y := 4.0
+	for d in Catalog.DRINKS:
+		var left := float(Game.kegs.get(d, -1.0))
+		var col: Color = Catalog.DRINKS[d].color
+		c.draw_string(font(), Vector2(0, y + 16), str(Catalog.DRINKS[d].name).trim_prefix("une ").capitalize(), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 1, 0.85))
+		var r := Rect2(100, y + 4, c.size.x - 190, 12)
+		c.draw_style_box(flat(Color(1, 1, 1, 0.15), 6, 0), r)
+		if left > 0.0:
+			c.draw_style_box(flat(col, 6, 0), Rect2(r.position, Vector2(r.size.x * clampf(left / Bar.KEG_SERVINGS, 0.04, 1.0), r.size.y)))
+		var txt := "pas de fût" if left < 0.0 else ("VIDE" if left < 0.5 else "%d demis" % int(left))
+		c.draw_string(font(true), Vector2(r.end.x + 10, y + 16), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UiTheme.BAD if left < 5.0 else Color.WHITE)
+		y += 24.0
+	c.draw_string(font(), Vector2(0, y + 16), "Verres propres : %d / %d" % [Game.glasses_clean, Game.glasses_total], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, UiTheme.BAD if Game.glasses_clean <= 2 else Color(1, 1, 1, 0.85))
+
+
+# ---------------------------------------------------------------- app frame
+
+## Header + scrolling body; returns the body VBox.
+func _frame(title: String, col: Color, fg := Color.WHITE, subtitle := "") -> VBoxContainer:
+	var head := Panel.new()
+	head.add_theme_stylebox_override("panel", flat(col, 0, 0))
+	head.position = Vector2.ZERO
+	head.size = Vector2(W, TOP + 70 + (22 if subtitle != "" else 0))
+	_page.add_child(head)
+	var bk := Button.new()
+	bk.text = "‹"
+	bk.flat = true
+	bk.focus_mode = Control.FOCUS_NONE
+	bk.add_theme_font_size_override("font_size", 46)
+	bk.add_theme_color_override("font_color", fg)
+	bk.add_theme_color_override("font_hover_color", fg.lerp(Color.GRAY, 0.3))
+	bk.position = Vector2(8, TOP + 2)
+	bk.size = Vector2(48, 60)
+	bk.pressed.connect(back)
+	head.add_child(bk)
+	var t := lbl(title, 28, fg, true)
+	t.position = Vector2(58, TOP + 12)
+	head.add_child(t)
+	if subtitle != "":
+		var s := lbl(subtitle, 17, Color(fg, 0.85))
+		s.position = Vector2(60, TOP + 56)
+		head.add_child(s)
+	var sc := ScrollContainer.new()
+	sc.position = Vector2(0, head.size.y)
+	sc.size = Vector2(W, H - head.size.y - BOTTOM)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_page.add_child(sc)
+	var m := MarginContainer.new()
+	m.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for side in ["left", "right", "top", "bottom"]:
+		m.add_theme_constant_override("margin_" + side, 14)
+	sc.add_child(m)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	m.add_child(v)
+	return v
+
+
+func _card(parent: Control, bg := Color.WHITE) -> VBoxContainer:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", flat(bg, 18, 16))
+	parent.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	p.add_child(v)
+	return v
+
+
+func _row(parent: Control, sep := 12) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", sep)
+	parent.add_child(h)
+	return h
+
+
+func _thumb(id: String, it: Dictionary) -> Control:
+	var col := avatar_color(id)
+	var name: String = it.get("name", id)
+	var kind: String = it.get("kind", "")
+	var p := Painter.new(func(c: Control) -> void:
+		var r := Rect2(Vector2.ZERO, c.size)
+		c.draw_style_box(flat(col.lightened(0.55), 14, 0), r)
+		c.draw_style_box(flat(col, 40, 0), Rect2(r.get_center() - Vector2(28, 28), Vector2(56, 56)))
+		var words := name.replace("L'", "").replace("Le ", "").replace("La ", "").split(" ", false)
+		var ini := ""
+		for wd in words:
+			if ini.length() < 2 and wd.length() > 2:
+				ini += wd.substr(0, 1).to_upper()
+		c.draw_string(font(true), Vector2(0, r.get_center().y + 11), ini, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 30, Color.WHITE)
+		if kind == "attraction":
+			c.draw_colored_polygon(star(r.position + Vector2(r.size.x - 14, 14), 10, 4.5), Color(1.0, 0.75, 0.1)))
+	p.custom_minimum_size = Vector2(96, 96)
+	return p
+
+
+# ---------------------------------------------------------------- Le Bon Coup
+
+## Three tabs: today's second-hand listings (cheap, risky, haggle), the new catalogue
+## (dear, reliable, always there), and your own machines to sell.
+func _shop() -> void:
+	var orange := Color(0.96, 0.42, 0.16)
+	var v := _frame("Le Bon Coup", orange, Color.WHITE, "Livraison devant le hangar demain à 16 h")
+	var tr := Game.trend_item()
+	if tr != "":
+		var tc := _card(v, Color(1.0, 0.93, 0.82))
+		tc.add_child(lbl("TENDANCE DE LA SEMAINE", 15, orange, true))
+		tc.add_child(lbl("« %s » est à la mode : les clients y jouent bien plus. Encore %d jour%s." % [Catalog.ITEMS[tr].name, int(Game.trend.until) - Game.day, "s" if int(Game.trend.until) - Game.day > 1 else ""], 17, Color(0.3, 0.22, 0.15), false, true))
+	var chips := _row(v, 8)
+	if _shop_filter not in ["occasions", "neuf", "vendre"]:
+		_shop_filter = "occasions"
+	for f in [["occasions", "Occasions du jour"], ["neuf", "Neuf"], ["vendre", "Revendre"]]:
+		var on: bool = _shop_filter == f[0]
+		var b := pill(f[1], orange if on else Color.WHITE, Color.WHITE if on else Color(0.25, 0.25, 0.28), 16)
+		b.pressed.connect(func() -> void:
+			_shop_filter = f[0]
+			open_app("shop"))
+		chips.add_child(b)
+	match _shop_filter:
+		"occasions": _shop_used(v)
+		"neuf": _shop_new(v)
+		"vendre": _shop_sell(v)
+
+
+func _stats(it: Dictionary) -> String:
+	if it.kind == "attraction":
+		var stars := "★".repeat(Catalog.popularity(it)) + "☆".repeat(5 - Catalog.popularity(it))
+		return "%s la partie · popularité %s · %d place%s · usure %s" % [Game.fmt(it.earn), stars, it.slots, "s" if it.slots > 1 else "", Catalog.wear_label(it)]
+	return "Ambiance +%s · %.1f × %.1f m" % [str(it.get("ambiance", 1.0)), it.get("size", Vector2.ONE).x, it.get("size", Vector2.ONE).y]
+
+
+func _badge(cond: String) -> Control:
+	var cd: Dictionary = Catalog.CONDITIONS[cond]
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", flat(cd.color, 10, 8))
+	p.add_child(lbl(cd.name, 14, Color.WHITE, true))
+	p.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	return p
+
+
+func _shop_used(v: VBoxContainer) -> void:
+	v.add_child(lbl("Annonces du jour : elles disparaissent ce soir. Moins cher que le neuf, mais l'état compte. Une seule offre par annonce !", 16, Color(0.35, 0.35, 0.38), false, true))
+	for l in Game.market:
+		var it: Dictionary = Catalog.item(l.item)
+		var locked: bool = it.level > Game.level
+		var card := _card(v, Color.WHITE if not l.sold else Color(0.9, 0.9, 0.91))
+		var h := _row(card)
+		h.add_child(_thumb(l.item, it))
+		var info := VBoxContainer.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.add_theme_constant_override("separation", 3)
+		h.add_child(info)
+		info.add_child(lbl(it.name, 18, Color(0.1, 0.1, 0.12), true, true))
+		var pr := _row(info, 8)
+		pr.add_child(lbl(Game.fmt(int(l.price)), 21, Color(0.96, 0.42, 0.16), true))
+		var neuf := int(round(float(it.price) * Catalog.NEW_MARKUP / 5.0)) * 5
+		pr.add_child(lbl("neuf %s" % Game.fmt(neuf), 14, Color(0.55, 0.55, 0.58)))
+		info.add_child(_badge(l.cond))
+		info.add_child(lbl("%s · %d vues · expire ce soir" % [l.seller, int(l.views)], 14, Color(0.5, 0.5, 0.53)))
+		card.add_child(lbl(_stats(it), 15, Color(0.25, 0.3, 0.45), false, true))
+		card.add_child(lbl(Catalog.CONDITIONS[l.cond].desc, 15, Color(0.4, 0.35, 0.3), false, true))
+		if l.sold:
+			card.add_child(pill("Vendu", Color(0.7, 0.7, 0.72)))
+			continue
+		if locked:
+			var lb := pill("Rang %d requis : %s" % [it.level + 1, Catalog.LEVELS[it.level][1]], Color(0.8, 0.8, 0.82), Color(0.3, 0.3, 0.33), 15)
+			lb.disabled = true
+			card.add_child(lb)
+			continue
+		var row := _row(card, 6)
+		var buy := pill("Acheter", Color(0.96, 0.42, 0.16))
+		buy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		buy.disabled = Game.money < int(l.price)
+		if buy.disabled:
+			buy.text = "Il manque %s" % Game.fmt(int(l.price) - Game.money)
+		var lid: String = l.lid
+		buy.pressed.connect(func() -> void: phone._buy(lid))
+		row.add_child(buy)
+		if not l.haggled:
+			for pct in [0.15, 0.3]:
+				var ob := pill("-%d %%" % int(pct * 100), Color.WHITE, Color(0.96, 0.42, 0.16), 16)
+				ob.add_theme_stylebox_override("normal", flat(Color(1.0, 0.93, 0.86), 22, 14))
+				var pc: float = pct
+				ob.pressed.connect(func() -> void: phone._offer(lid, pc))
+				row.add_child(ob)
+		else:
+			row.add_child(lbl("offre faite", 14, Color(0.55, 0.55, 0.58)))
+
+
+func _shop_new(v: VBoxContainer) -> void:
+	v.add_child(lbl("Le Bon Coup Pro : du neuf, garanti, toujours en stock. Plus cher, mais ça s'use lentement.", 16, Color(0.35, 0.35, 0.38), false, true))
+	var ids := []
+	for id in Catalog.ITEMS:
+		var it: Dictionary = Catalog.ITEMS[id]
+		if it.price > 0 and it.kind in ["attraction", "deco", "trash"]:
+			ids.append(id)
+	ids.sort_custom(func(a: String, b: String) -> bool: return _new_key(a) < _new_key(b))
+	for id in ids:
+		var it: Dictionary = Catalog.ITEMS[id]
+		var locked: bool = it.level > Game.level
+		var price := int(round(float(it.price) * Catalog.NEW_MARKUP / 5.0)) * 5
+		var card := _card(v)
+		var h := _row(card)
+		h.add_child(_thumb(id, it))
+		var info := VBoxContainer.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(info)
+		info.add_child(lbl(it.name, 18, Color(0.1, 0.1, 0.12), true, true))
+		info.add_child(lbl(Game.fmt(price), 21, Color(0.96, 0.42, 0.16), true))
+		info.add_child(_badge("neuf"))
+		card.add_child(lbl(_stats(it), 15, Color(0.25, 0.3, 0.45), false, true))
+		card.add_child(lbl(it.desc, 15, Color(0.3, 0.3, 0.33), false, true))
+		var b: Button
+		if locked:
+			b = pill("Rang %d requis : %s" % [it.level + 1, Catalog.LEVELS[it.level][1]], Color(0.8, 0.8, 0.82), Color(0.3, 0.3, 0.33), 15)
+			b.disabled = true
+		else:
+			var n := Game.ordered(id)
+			b = pill("Acheter neuf" + ("  (×%d en route)" % n if n > 0 else ""), Color(0.96, 0.42, 0.16))
+			b.disabled = Game.money < price
+			if b.disabled:
+				b.text = "Il te manque %s" % Game.fmt(price - Game.money)
+			var iid: String = id
+			b.pressed.connect(func() -> void: phone._buy_new(iid))
+		card.add_child(b)
+
+
+static func _new_key(id: String) -> int:
+	var it: Dictionary = Catalog.ITEMS[id]
+	return (0 if it.kind == "attraction" else 1000000) + int(it.level) * 100000 + int(it.price)
+
+
+func _shop_sell(v: VBoxContainer) -> void:
+	v.add_child(lbl("Revends ce qui ne marche pas pour te payer mieux. Plus c'est usé, moins ça vaut.", 16, Color(0.35, 0.35, 0.38), false, true))
+	var w: World = phone.hud.world if phone and phone.hud else null
+	if w == null:
+		return
+	var any := false
+	for p in w.placed_root.get_children():
+		if not (p is Placeable) or p.is_queued_for_deletion():
+			continue
+		var val := w.resale_value(p)
+		if val <= 0:
+			continue
+		any = true
+		var it: Dictionary = p.data
+		var card := _card(v)
+		var h := _row(card)
+		h.add_child(_thumb(p.id, it))
+		var info := VBoxContainer.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(info)
+		info.add_child(lbl(it.name, 18, Color(0.1, 0.1, 0.12), true, true))
+		var wear: float = p.wear
+		var bar := Painter.new(func(c: Control) -> void:
+			var r := Rect2(0, 6, c.size.x, 10)
+			c.draw_style_box(flat(Color(0.88, 0.88, 0.9), 5, 0), r)
+			var col := Color(0.3, 0.75, 0.4) if wear < 45.0 else (Color(0.95, 0.6, 0.15) if wear < 80.0 else Color(0.85, 0.25, 0.2))
+			c.draw_style_box(flat(col, 5, 0), Rect2(r.position, Vector2(r.size.x * clampf(1.0 - wear / 100.0, 0.04, 1.0), r.size.y))))
+		bar.custom_minimum_size = Vector2(0, 22)
+		info.add_child(bar)
+		info.add_child(lbl("En panne" if p.broken else "État : %d %%" % int(100.0 - wear), 15, Color(0.45, 0.45, 0.48)))
+		var b := pill("Revendre %s" % Game.fmt(val), Color(0.2, 0.6, 0.35))
+		var pp: Placeable = p
+		b.pressed.connect(func() -> void: phone._sell(pp))
+		card.add_child(b)
+	if not any:
+		v.add_child(lbl("Rien à revendre pour l'instant.", 17, Color(0.45, 0.45, 0.48)))
+
+
+# ---------------------------------------------------------------- Brass'Express
+
+func _brass() -> void:
+	var v := _frame("Brass'Express", Color(0.25, 0.14, 0.06), Color(1.0, 0.8, 0.2), "Le grossiste qui livre même les hangars")
+	v.add_child(lbl("Commande avant 2 h, livré demain à 16 h devant ta porte. Fûts de 30 demis.", 17, Color(0.35, 0.3, 0.25), false, true))
+	for id in ["fut_blonde", "fut_ambree", "fut_limonade", "verres"]:
+		var it: Dictionary = Catalog.ITEMS[id]
+		var card := _card(v)
+		var h := _row(card)
+		var col: Color = Catalog.DRINKS[it.drink].color if it.has("drink") else Color(0.7, 0.85, 0.95)
+		var is_keg: bool = it.has("drink")
+		var ic := Painter.new(func(c: Control) -> void:
+			var r := Rect2(Vector2.ZERO, c.size)
+			c.draw_style_box(flat(Color(0.96, 0.93, 0.86), 14, 0), r)
+			if is_keg:
+				c.draw_style_box(flat(Color(0.78, 0.8, 0.84), 10, 0), Rect2(20, 14, 56, 68))
+				c.draw_rect(Rect2(20, 40, 56, 14), col)
+				c.draw_rect(Rect2(38, 6, 20, 10), Color(0.15, 0.15, 0.15))
+			else:
+				for k in 3:
+					c.draw_style_box(flat(Color(0.85, 0.93, 1.0), 6, 0), Rect2(14 + k * 24, 26, 20, 46))
+					c.draw_rect(Rect2(14 + k * 24, 26, 20, 4), Color.WHITE))
+		ic.custom_minimum_size = Vector2(96, 96)
+		h.add_child(ic)
+		var info := VBoxContainer.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(info)
+		info.add_child(lbl(it.name, 19, Color(0.12, 0.1, 0.08), true, true))
+		info.add_child(lbl(Game.fmt(it.price), 21, Color(0.75, 0.45, 0.05), true))
+		var state := ""
+		if is_keg:
+			var left := float(Game.kegs.get(it.drink, -1.0))
+			state = "Sous le zinc : " + ("aucun fût" if left < 0.0 else ("fût vide !" if left < 0.5 else "%d demis" % int(left)))
+		else:
+			state = "Verres : %d propres sur %d" % [Game.glasses_clean, Game.glasses_total]
+		info.add_child(lbl(state, 17, Color(0.4, 0.35, 0.3)))
+		var n := Game.ordered(id)
+		if n > 0:
+			info.add_child(lbl("En route : ×%d (demain 16 h)" % n, 17, Color(0.2, 0.55, 0.25), true))
+		var b := pill("Commander", Color(0.25, 0.14, 0.06), Color(1.0, 0.8, 0.2))
+		b.disabled = Game.money < it.price
+		if b.disabled:
+			b.text = "Il te manque %s" % Game.fmt(it.price - Game.money)
+		b.pressed.connect(func() -> void: phone._order(id))
+		card.add_child(b)
+
+
+# ---------------------------------------------------------------- Messages
+
+func _contacts() -> Array:
+	var seen := {}
+	var out := []
+	for m in Game.messages:
+		if not seen.has(m.from):
+			seen[m.from] = true
+			out.append(m)
+	return out
+
+
+func _avatar(name: String, sz: float) -> Control:
+	var col := avatar_color(name)
+	var p := Painter.new(func(c: Control) -> void:
+		c.draw_circle(Vector2(sz, sz) * 0.5, sz * 0.5, col)
+		c.draw_string(font(true), Vector2(0, sz * 0.5 + sz * 0.17), name.substr(0, 1).to_upper(), HORIZONTAL_ALIGNMENT_CENTER, sz, int(sz * 0.45), Color.WHITE))
+	p.custom_minimum_size = Vector2(sz, sz)
+	return p
+
+
+func _sms() -> void:
+	var v := _frame("Messages", Color(0.2, 0.78, 0.35))
+	var list := _contacts()
+	if list.is_empty():
+		v.add_child(lbl("Aucun message. Même ta mère t'a oublié.", 19, Color(0.45, 0.45, 0.48), false, true))
+	for m in list:
+		var from: String = m.from
+		var unread := Game.messages.any(func(x: Dictionary) -> bool: return x.from == from and not x.read)
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(0, 84)
+		b.add_theme_stylebox_override("normal", flat(Color.WHITE, 18, 12))
+		b.add_theme_stylebox_override("hover", flat(Color(0.93, 0.97, 0.94), 18, 12))
+		b.add_theme_stylebox_override("pressed", flat(Color(0.88, 0.95, 0.9), 18, 12))
+		b.pressed.connect(func() -> void:
+			thread = from
+			open_app("thread"))
+		v.add_child(b)
+		var h := HBoxContainer.new()
+		h.set_anchors_preset(Control.PRESET_FULL_RECT)
+		h.offset_left = 12
+		h.offset_right = -12
+		h.add_theme_constant_override("separation", 12)
+		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(h)
+		var av := _avatar(from, 54)
+		av.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(av)
+		var col := VBoxContainer.new()
+		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		col.alignment = BoxContainer.ALIGNMENT_CENTER
+		col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		h.add_child(col)
+		var top := HBoxContainer.new()
+		top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_child(top)
+		var nm := lbl(from, 18, Color(0.1, 0.1, 0.12), true)
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nm.clip_text = true
+		top.add_child(nm)
+		top.add_child(lbl(("J%d " % m.day if m.day != Game.day else "") + m.t, 16, Color(0.5, 0.5, 0.53)))
+		var prev := lbl(m.text, 17, Color(0.35, 0.35, 0.38) if not unread else Color(0.1, 0.1, 0.12))
+		prev.clip_text = true
+		prev.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		prev.custom_minimum_size = Vector2(250, 0)
+		col.add_child(prev)
+		if unread:
+			var dot := Painter.new(func(c: Control) -> void: c.draw_circle(Vector2(7, 7), 7, Color(0.2, 0.5, 1.0)))
+			dot.custom_minimum_size = Vector2(14, 14)
+			dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			h.add_child(dot)
+
+
+func _thread() -> void:
+	var v := _frame(thread, Color(0.2, 0.78, 0.35))
+	var msgs := Game.messages.filter(func(m: Dictionary) -> bool: return m.from == thread)
+	msgs.reverse()
+	var last_day := -1
+	for m in msgs:
+		m.read = true
+		if m.day != last_day:
+			last_day = m.day
+			var d := lbl("Jour %d" % m.day, 16, Color(0.5, 0.5, 0.53), true)
+			d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			v.add_child(d)
+		var h := _row(v, 8)
+		var bub := PanelContainer.new()
+		bub.add_theme_stylebox_override("panel", flat(Color(0.88, 0.89, 0.91), 20, 14))
+		var bv := VBoxContainer.new()
+		bub.add_child(bv)
+		var t := lbl(m.text, 19, Color(0.08, 0.08, 0.1), false, true)
+		t.custom_minimum_size = Vector2(300, 0)
+		bv.add_child(t)
+		var ts := lbl(m.t, 12, Color(0.45, 0.45, 0.48))
+		ts.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		bv.add_child(ts)
+		h.add_child(bub)
+
+
+# ---------------------------------------------------------------- Mes Sous
+
+func _bank() -> void:
+	var v := _frame("Mes Sous", Color(0.1, 0.45, 0.35), Color.WHITE, "Banque Agricolo · compte pro")
+	var card := Painter.new(func(c: Control) -> void:
+		var r := Rect2(Vector2.ZERO, c.size)
+		var steps := 20
+		for i in steps:
+			var t := float(i) / steps
+			c.draw_rect(Rect2(r.size.x * t, 0, r.size.x / steps + 1, r.size.y), Color(0.08, 0.35, 0.28).lerp(Color(0.2, 0.62, 0.45), t))
+		c.draw_style_box(flat(Color(1, 1, 1, 0.08), 22, 0), r)
+		c.draw_string(font(true), Vector2(22, 40), "BANQUE AGRICOLO", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(1, 1, 1, 0.85))
+		c.draw_string(font(), Vector2(22, 72), "Solde disponible", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1, 1, 1, 0.7))
+		c.draw_string(font(true), Vector2(22, 118), Game.fmt(Game.money), HORIZONTAL_ALIGNMENT_LEFT, -1, 40, Color.WHITE)
+		c.draw_string(font(), Vector2(22, 160), "L'ENTRE-POTES · •••• 4207", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1, 1, 1, 0.75))
+		c.draw_circle(Vector2(r.size.x - 70, 40), 18, Color(1, 0.35, 0.25, 0.9))
+		c.draw_circle(Vector2(r.size.x - 48, 40), 18, Color(1, 0.75, 0.2, 0.9)))
+	card.custom_minimum_size = Vector2(0, 186)
+	card.clip_contents = true
+	v.add_child(card)
+	var t := Game.tonight
+	var s := _card(v)
+	s.add_child(lbl("Ce soir", 19, Color(0.1, 0.1, 0.12), true))
+	for line in [["Recettes", Game.fmt(t.income), Color(0.1, 0.55, 0.3)], ["Dépenses", ("-" if t.spent > 0 else "") + Game.fmt(t.spent), Color(0.8, 0.25, 0.2)], ["Salaires à payer cette nuit", ("-" if Game.salaries() > 0 else "") + Game.fmt(Game.salaries()), Color(0.8, 0.25, 0.2)]]:
+		var h := _row(s)
+		var a := lbl(line[0], 18, Color(0.35, 0.35, 0.38))
+		a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(a)
+		h.add_child(lbl(line[1], 19, line[2], true))
+	v.add_child(lbl("Opérations", 19, Color(0.1, 0.1, 0.12), true))
+	var ops := _card(v)
+	if Game.ledger.is_empty():
+		ops.add_child(lbl("Aucune opération. Ouvre le bar !", 18, Color(0.45, 0.45, 0.48)))
+	for e in Game.ledger.slice(0, 25):
+		var h := _row(ops)
+		var lv := VBoxContainer.new()
+		lv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lv.add_theme_constant_override("separation", 0)
+		h.add_child(lv)
+		var nm := lbl(e.label, 18, Color(0.1, 0.1, 0.12), true)
+		nm.clip_text = true
+		nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		nm.custom_minimum_size = Vector2(240, 0)
+		lv.add_child(nm)
+		lv.add_child(lbl("Jour %d · %s" % [e.day, e.t], 15, Color(0.5, 0.5, 0.53)))
+		var amt := int(e.amount)
+		h.add_child(lbl(("+" if amt > 0 else "") + Game.fmt(amt), 19, Color(0.1, 0.55, 0.3) if amt > 0 else Color(0.8, 0.25, 0.2), true))
+
+
+# ---------------------------------------------------------------- Job & Potes
+
+func _jobs() -> void:
+	var v := _frame("Job & Potes", Color(0.25, 0.55, 0.95), Color.WHITE, "Payés chaque nuit, arrivent le lendemain")
+	for sid in Catalog.STAFF:
+		var s: Dictionary = Catalog.STAFF[sid]
+		var locked: bool = s.level > Game.level
+		var card := _card(v)
+		var h := _row(card)
+		var spec: Dictionary = PoteGen.PRESETS.get(s.model, {})
+		var cols: Dictionary = spec.get("colors", {})
+		var skin: Color = cols.get("skin", Color(0.96, 0.72, 0.56))
+		var hair: Color = cols.get("hat", cols.get("hair", Color(0.3, 0.2, 0.1)))
+		var shirt: Color = cols.get("shirt", Color(0.5, 0.5, 0.5))
+		var face := Painter.new(func(c: Control) -> void:
+			var cc := c.size * 0.5
+			c.draw_circle(cc, 46, Color(0.9, 0.93, 1.0))
+			# Shoulders cut at the bottom of the round frame, never outside it.
+			var pts := PackedVector2Array()
+			for k in 25:
+				var ang := PI + PI * k / 24.0
+				pts.append(cc + Vector2(0, 44) + Vector2(cos(ang) * 30, sin(ang) * 22))
+			c.draw_colored_polygon(pts, shirt)
+			c.draw_circle(cc + Vector2(0, -4), 26, skin)
+			c.draw_arc(cc + Vector2(0, -8), 26, PI * 1.05, PI * 1.95, 16, hair, 14)
+			c.draw_circle(cc + Vector2(-9, -6), 3.5, Color(0.1, 0.1, 0.1))
+			c.draw_circle(cc + Vector2(9, -6), 3.5, Color(0.1, 0.1, 0.1))
+			c.draw_circle(cc + Vector2(0, 3), 6, skin.darkened(0.15))
+			c.draw_arc(cc + Vector2(0, 8), 9, 0.3, PI - 0.3, 10, Color(0.3, 0.1, 0.1), 2.5))
+		face.custom_minimum_size = Vector2(96, 96)
+		h.add_child(face)
+		var info := VBoxContainer.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(info)
+		info.add_child(lbl(s.name, 19, Color(0.1, 0.1, 0.12), true, true))
+		info.add_child(lbl(s.job, 18, Color(0.25, 0.55, 0.95), true))
+		info.add_child(lbl("%s / nuit" % Game.fmt(s.salary), 18, Color(0.35, 0.35, 0.38)))
+		card.add_child(lbl(s.desc, 17, Color(0.3, 0.3, 0.33), false, true))
+		var b: Button
+		if locked:
+			b = pill("Rang %d requis" % (s.level + 1), Color(0.8, 0.8, 0.82), Color(0.3, 0.3, 0.33))
+			b.disabled = true
+		elif Game.staff.has(sid):
+			b = pill("Licencier (sniff)", Color(0.85, 0.3, 0.3))
+			b.pressed.connect(func() -> void: phone._fire(sid))
+		elif Game.staff_pending.has(sid):
+			b = pill("Arrive demain 16 h", Color(0.8, 0.8, 0.82), Color(0.3, 0.3, 0.33))
+			b.disabled = true
+		else:
+			b = pill("Embaucher", Color(0.25, 0.55, 0.95))
+			b.pressed.connect(func() -> void: phone._hire(sid))
+		card.add_child(b)
+
+
+# ---------------------------------------------------------------- Avis
+
+func _avis() -> void:
+	var v := _frame("Avis", Color(0.92, 0.25, 0.35), Color.WHITE, "L'Entre-Potes · bar & loisirs")
+	var top := _card(v)
+	var rating := Game.rating()
+	var head := Painter.new(func(c: Control) -> void:
+		c.draw_string(font(true), Vector2(0, 52), ("%.1f" % rating).replace(".", ","), HORIZONTAL_ALIGNMENT_LEFT, -1, 56, Color(0.1, 0.1, 0.12))
+		draw_stars(c, Vector2(110, 14), rating, 30)
+		c.draw_string(font(), Vector2(112, 72), "%d avis" % Game.reviews.size(), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.5, 0.5, 0.53)))
+	head.custom_minimum_size = Vector2(0, 84)
+	top.add_child(head)
+	# What last night's clients thought, by topic, and what to work on.
+	if not Game.grades.is_empty():
+		var gc := _card(v)
+		gc.add_child(lbl("Ce qu'en pensent les clients", 19, Color(0.1, 0.1, 0.12), true))
+		var worst := ""
+		for cat in Catalog.REVIEW_CATS:
+			var grade := float(Game.grades.get(cat, 3.0))
+			if worst == "" or grade < float(Game.grades.get(worst, 3.0)):
+				worst = cat
+			var rowp := Painter.new(func(c: Control) -> void:
+				c.draw_string(font(), Vector2(0, 21), Catalog.REVIEW_CATS[cat], HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.25, 0.25, 0.28))
+				draw_stars(c, Vector2(150, 4), grade, 22))
+			rowp.custom_minimum_size = Vector2(0, 30)
+			gc.add_child(rowp)
+		var tips := {"deco": "un coup de papier peint et un vrai sol ([B] puis Sols / Papier peint), des plantes, des lampes",
+			"proprete": "ramasser les verres, laver à la plonge, nettoyer les flaques (ou embaucher Serge)",
+			"amusement": "plus de jeux et de machines sur Le Bon Coup",
+			"service": "servir vite au comptoir et ne jamais tomber à court de fût"}
+		gc.add_child(lbl("À améliorer : %s." % tips[worst], 16, Color(0.75, 0.25, 0.2), false, true))
+		v.add_child(lbl("Plus ton rang monte, plus les clients deviennent exigeants.", 15, Color(0.45, 0.45, 0.48), false, true))
+	var rank := _card(v)
+	rank.add_child(lbl("★ Rang %d · %s" % [Game.level + 1, Catalog.LEVELS[Game.level][1]], 19, Color(0.1, 0.1, 0.12), true))
+	var bar := Painter.new(func(c: Control) -> void:
+		var r := Rect2(0, 4, c.size.x, 14)
+		c.draw_style_box(flat(Color(0.9, 0.9, 0.92), 7, 0), r)
+		c.draw_style_box(flat(Color(0.92, 0.25, 0.35), 7, 0), Rect2(r.position, Vector2(maxf(14.0, r.size.x * Game.level_progress()), r.size.y))))
+	bar.custom_minimum_size = Vector2(0, 22)
+	rank.add_child(bar)
+	if Game.level + 1 < Catalog.LEVELS.size():
+		var unl := []
+		for id in Catalog.ITEMS:
+			if Catalog.ITEMS[id].level == Game.level + 1 and Catalog.ITEMS[id].price > 0:
+				unl.append(Catalog.ITEMS[id].name)
+		for sid in Catalog.STAFF:
+			if Catalog.STAFF[sid].level == Game.level + 1:
+				unl.append(Catalog.STAFF[sid].job)
+		rank.add_child(lbl("Prochain rang : %s. Débloque : %s." % [Catalog.LEVELS[Game.level + 1][1], ", ".join(unl) if unl.size() > 0 else "le respect"], 17, Color(0.35, 0.35, 0.38), false, true))
+	if Game.reviews.is_empty():
+		v.add_child(lbl("Pas encore d'avis. Les clients en laissent après une soirée, bonne ou mauvaise…", 18, Color(0.45, 0.45, 0.48), false, true))
+	for r in Game.reviews:
+		var c := _card(v)
+		var h := _row(c, 10)
+		h.add_child(_avatar(r.name, 40))
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 0)
+		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(col)
+		col.add_child(lbl(r.name + ("  ·  " + Catalog.REVIEW_CATS[r.cat] if r.has("cat") and Catalog.REVIEW_CATS.has(r.cat) else ""), 18, Color(0.1, 0.1, 0.12), true))
+		var st: float = float(r.stars)
+		var stars := Painter.new(func(cc: Control) -> void: draw_stars(cc, Vector2(0, 2), st, 16))
+		stars.custom_minimum_size = Vector2(100, 20)
+		col.add_child(stars)
+		c.add_child(lbl(r.text, 18, Color(0.25, 0.25, 0.28), false, true))
+		c.add_child(lbl("Jour %d" % r.day, 15, Color(0.55, 0.55, 0.58)))
+
+
+# ---------------------------------------------------------------- Les Gros Bras (extensions)
+
+func _travaux() -> void:
+	var v := _frame("Les Gros Bras", Color(0.35, 0.36, 0.42), Color(1.0, 0.8, 0.15), "Déblayage, démolition, agrandissement")
+	v.add_child(lbl("On vide une zone du hangar et on abat la cloison pendant la nuit. Le lendemain, c'est ta salle.", 17, Color(0.3, 0.3, 0.33), false, true))
+	# Ceiling height: a little side view of a pote under each height.
+	var cc := _card(v)
+	var cur: Dictionary = Catalog.CEILINGS[Game.ceiling]
+	cc.add_child(lbl("Hauteur sous plafond : %s m" % str(cur.h).replace(".", ","), 19, Color(0.1, 0.1, 0.12), true))
+	var side := Painter.new(func(c: Control) -> void:
+		var n := Catalog.CEILINGS.size()
+		var colw := c.size.x / n
+		for i in n:
+			var hh: float = Catalog.CEILINGS[i].h
+			var x0 := i * colw + 6
+			var base := c.size.y - 18
+			var k := (c.size.y - 30) / 7.0
+			var col := Color(0.45, 0.8, 0.5) if i <= Game.ceiling else (Color(1.0, 0.7, 0.2) if i == Game.ceiling_work else Color(0.8, 0.8, 0.82))
+			c.draw_rect(Rect2(x0, base - hh * k, colw - 12, hh * k), Color(col, 0.35))
+			c.draw_rect(Rect2(x0, base - hh * k - 4, colw - 12, 4), col)
+			c.draw_circle(Vector2(x0 + 18, base - 1.75 * k + 6), 6, Color(0.3, 0.3, 0.33))
+			c.draw_rect(Rect2(x0 + 14, base - 1.75 * k + 12, 8, 1.75 * k - 12), Color(0.3, 0.3, 0.33))
+			c.draw_string(font(true), Vector2(x0, base + 15), str(hh).replace(".", ",") + " m", HORIZONTAL_ALIGNMENT_CENTER, colw - 12, 13, Color(0.3, 0.3, 0.33)))
+	side.custom_minimum_size = Vector2(0, 150)
+	cc.add_child(side)
+	cc.add_child(lbl("%s : %s" % [cur.name, cur.desc], 16, Color(0.35, 0.35, 0.38), false, true))
+	var nxt := Game.ceiling + 1
+	if nxt < Catalog.CEILINGS.size():
+		var nc: Dictionary = Catalog.CEILINGS[nxt]
+		var cb: Button
+		if Game.ceiling_work >= nxt:
+			cb = pill("Rehausse à %s m cette nuit" % str(nc.h).replace(".", ","), Color(1.0, 0.7, 0.2), Color(0.2, 0.15, 0.05))
+			cb.disabled = true
+		else:
+			cb = pill("Rehausser à %s m · %s" % [str(nc.h).replace(".", ","), Game.fmt(int(nc.cost))], Color(0.35, 0.36, 0.42), Color(1.0, 0.8, 0.15))
+			cb.disabled = Game.money < int(nc.cost)
+			if cb.disabled:
+				cb.text = "Rehausser à %s m : il te manque %s" % [str(nc.h).replace(".", ","), Game.fmt(int(nc.cost) - Game.money)]
+			cb.pressed.connect(func() -> void: phone._raise_ceiling())
+		cc.add_child(cb)
+		cc.add_child(lbl("%s : %s" % [nc.name, nc.desc], 15, Color(0.45, 0.45, 0.48), false, true))
+	var plan := Painter.new(_draw_plan)
+	plan.custom_minimum_size = Vector2(0, 280)
+	v.add_child(plan)
+	var legend := _row(v, 14)
+	for l in [["Ton bar", Color(0.45, 0.8, 0.5)], ["Encombré", Color(0.62, 0.6, 0.58)], ["Cette nuit", Color(1.0, 0.7, 0.2)]]:
+		var col: Color = l[1]
+		var sw := Painter.new(func(c: Control) -> void: c.draw_style_box(flat(col, 4, 0), Rect2(0, 3, 16, 16)))
+		sw.custom_minimum_size = Vector2(16, 22)
+		legend.add_child(sw)
+		legend.add_child(lbl(l[0], 16, Color(0.3, 0.3, 0.33)))
+	for z in Catalog.ZONES:
+		var done: bool = Game.zones_cleared.has(z.id)
+		var planned: bool = Game.works.has(z.id)
+		var card := _card(v)
+		var h := _row(card)
+		var t := lbl(z.name, 19, Color(0.1, 0.1, 0.12), true, true)
+		h.add_child(t)
+		h.add_child(lbl(Game.fmt(int(z.cost)), 20, Color(0.75, 0.45, 0.05), true))
+		card.add_child(lbl("%d m² · %s" % [int(z.rect.get_area()), z.get("desc", "")], 16, Color(0.35, 0.35, 0.38), false, true))
+		var b: Button
+		if done:
+			b = pill("Déjà à toi", Color(0.45, 0.8, 0.5))
+			b.disabled = true
+		elif planned:
+			b = pill("Chantier cette nuit", Color(1.0, 0.7, 0.2), Color(0.2, 0.15, 0.05))
+			b.disabled = true
+		else:
+			b = pill("Lancer le chantier", Color(0.35, 0.36, 0.42), Color(1.0, 0.8, 0.15))
+			b.disabled = Game.money < int(z.cost)
+			if b.disabled:
+				b.text = "Il te manque %s" % Game.fmt(int(z.cost) - Game.money)
+			var zid: String = z.id
+			b.pressed.connect(func() -> void: phone._works(zid))
+		card.add_child(b)
+
+
+## Top view of the hangar: your bar in green, the closed corners in grey.
+func _draw_plan(c: Control) -> void:
+	var hx := World.HALF_X
+	var hz := World.HALF_Z
+	var r := Rect2(Vector2.ZERO, c.size)
+	var k := minf((r.size.x - 20) / (hx * 2.0), (r.size.y - 40) / (hz * 2.0))
+	var o := Vector2((r.size.x - hx * 2.0 * k) * 0.5, 10)
+	var to := func(x: float, z: float) -> Vector2: return o + Vector2((x + hx) * k, (z + hz) * k)
+	c.draw_style_box(flat(Color(0.45, 0.8, 0.5), 10, 0), Rect2(to.call(-hx, -hz), Vector2(hx * 2, hz * 2) * k))
+	for z in Catalog.ZONES:
+		if Game.zones_cleared.has(z.id):
+			continue
+		var a := World.zone_area(z.rect)
+		var col := Color(1.0, 0.7, 0.2) if Game.works.has(z.id) else Color(0.62, 0.6, 0.58)
+		var rr := Rect2(to.call(a.position.x, a.position.y), a.size * k)
+		c.draw_rect(rr, col)
+		for i in int(rr.size.x / 14) + int(rr.size.y / 14):
+			var p := rr.position + Vector2(i * 14, 0)
+			c.draw_line(p, p + Vector2(-rr.size.y, rr.size.y), Color(1, 1, 1, 0.12), 2.0)
+		c.draw_rect(rr, Color(0.25, 0.22, 0.2), false, 3.0)
+		var lines := Hud.wrap(font(true), str(z.name), 14, rr.size.x - 10)
+		for i in lines.size():
+			var y := rr.position.y + rr.size.y * 0.5 + 6 + (i - (lines.size() - 1) * 0.5) * 17
+			c.draw_string(font(true), Vector2(rr.position.x, y), lines[i], HORIZONTAL_ALIGNMENT_CENTER, rr.size.x, 14, Color(0.15, 0.12, 0.1))
+	c.draw_rect(Rect2(to.call(-hx, -hz), Vector2(hx * 2, hz * 2) * k), Color(0.2, 0.2, 0.24), false, 4.0)
+	# The door and a "you are here" for the bar.
+	var door: Vector2 = to.call(World.DOOR_X, hz)
+	c.draw_rect(Rect2(door - Vector2(World.DOOR_W * 0.5 * k, 3), Vector2(World.DOOR_W * k, 6)), Color.WHITE)
+	c.draw_string(font(true), door + Vector2(-40, 26), "Entrée", HORIZONTAL_ALIGNMENT_CENTER, 80, 14, Color(0.3, 0.3, 0.33))
+	var bar: Vector2 = to.call(-12.0, 1.0)
+	c.draw_circle(bar, 9, Color(0.9, 0.3, 0.2))
+	c.draw_string(font(true), bar + Vector2(14, 6), "Le zinc", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.15, 0.3, 0.15))
+
+
+# ---------------------------------------------------------------- notifications
+
+func _on_message(m: Dictionary) -> void:
+	if app == "thread" and thread == m.from and phone and phone.opened:
+		m.read = true
+		open_app("thread")
+		return
+	if phone and phone.opened:
+		show_banner(m)
+		_refresh_soon()
+
+
+func show_banner(m: Dictionary) -> void:
+	for c in _banner.get_children():
+		c.queue_free()
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", flat(Color(0.97, 0.97, 0.98, 0.97), 22, 14))
+	p.custom_minimum_size = Vector2(W - 24, 0)
+	_banner.add_child(p)
+	_banner.position = Vector2(12, -120)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	p.add_child(h)
+	var ic := Painter.new(func(c: Control) -> void: draw_icon(c, "sms", Rect2(0, 0, 40, 40), Color(0.2, 0.78, 0.35)))
+	ic.custom_minimum_size = Vector2(40, 40)
+	h.add_child(ic)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 0)
+	h.add_child(v)
+	v.add_child(lbl(m.from, 18, Color(0.1, 0.1, 0.12), true))
+	var t := lbl(m.text, 16, Color(0.3, 0.3, 0.33), false, true)
+	t.custom_minimum_size = Vector2(W - 110, 0)
+	v.add_child(t)
+	_banner_t = 3.6
+	_banner.visible = true

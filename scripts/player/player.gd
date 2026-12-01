@@ -22,6 +22,11 @@ var pitch := 0.0
 var _step_t := 0.0
 var _bob := 0.0
 var _coins: Array = []
+## What the boss carries: {}, {"kind": "fut", "drink", "full"} or {"kind": "verres", "verres": n}.
+var carry := {}
+var _carry_view: Node3D
+var _carry_key := ""
+const MAX_GLASSES := 8
 
 
 func _ready() -> void:
@@ -51,6 +56,8 @@ func _ready() -> void:
 	camera.far = 250.0
 	head.add_child(camera)
 	camera.current = true
+	_carry_view = Node3D.new()
+	camera.add_child(_carry_view)
 
 
 func level() -> int:
@@ -98,6 +105,8 @@ func _physics_process(delta: float) -> void:
 	var spd := 6.0 if Input.is_action_pressed("sprint") else 3.9
 	if holding:
 		spd *= 0.35
+	if carry.get("kind", "") == "fut":
+		spd *= 0.6
 	velocity.x = dir.x * spd
 	velocity.z = dir.z * spd
 	if is_on_floor():
@@ -124,6 +133,7 @@ func _physics_process(delta: float) -> void:
 	_update_focus()
 	_update_hold(delta, can_move)
 	_update_coins(delta)
+	_update_carry_view(delta)
 
 
 # ---------------------------------------------------------------- aiming
@@ -131,6 +141,8 @@ func _physics_process(delta: float) -> void:
 func _target_pos(n: Node3D, a: Dictionary) -> Vector3:
 	if a.has("pos"):
 		return a.pos + Vector3(0, 1.3, 0)
+	if n is DirtyGlass or n is BarPoint:
+		return n.hold_pos()
 	if n is Npc:
 		return (n as Npc).hold_pos() + Vector3(0, 0.2 if (n as Npc).ko else 1.2, 0)
 	if n is Placeable:
@@ -154,6 +166,22 @@ func _update_focus() -> void:
 		return
 	var o := aim_origin()
 	var fwd := aim_dir()
+	# Levers, kegs and sink sit on/in the counter: aiming close to one wins over the till.
+	var best_tap: Node3D = null
+	var best_ang := INF
+	for t in get_tree().get_nodes_in_group("bar_point") + get_tree().get_nodes_in_group("dirty_glass"):
+		var to: Vector3 = t.hold_pos() - o
+		var d := to.length()
+		if d > REACH:
+			continue
+		var ang := fwd.angle_to(to)
+		if ang < 0.12 + 0.05 / maxf(d, 0.4) and ang < best_ang and not t.hold_action(self).is_empty():
+			best_ang = ang
+			best_tap = t
+	if best_tap:
+		focus = best_tap
+		focus_action = best_tap.hold_action(self)
+		return
 	var hit := _ray_hit()
 	var wall := _ray_hit(Geo.LAYER_WORLD)
 	var hit_dist: float = o.distance_to(wall.position) if wall else INF
@@ -213,8 +241,13 @@ func _update_hold(delta: float, can_move: bool) -> void:
 		_cancel_hold()
 		return
 	var a: Dictionary = focus.hold_action(self)
-	if a.is_empty() or a.job != focus_action.get("job", ""):
+	if a.is_empty() or a.job != focus_action.get("job", "") or a.job == "hint":
 		_cancel_hold()
+		return
+	if a.job == "pour":
+		holding = true
+		var bp := focus as BarPoint
+		bp.bar.pour(bp.index, delta, self)
 		return
 	if not holding:
 		holding = true
@@ -256,7 +289,54 @@ func _cancel_hold() -> void:
 func hold_ratio() -> float:
 	if not holding or focus_action.is_empty():
 		return 0.0
+	if focus_action.job == "pour":
+		return 0.0
 	return clampf(hold_t / float(focus_action.time), 0.0, 1.0)
+
+
+# ---------------------------------------------------------------- carrying
+
+func carry_kind() -> String:
+	return carry.get("kind", "")
+
+
+## Picks up a dirty glass. Returns false when the hands are full.
+func take_dirty_glass() -> bool:
+	if carry_kind() == "fut":
+		return false
+	var n := int(carry.get("verres", 0))
+	if n >= MAX_GLASSES:
+		return false
+	carry = {"kind": "verres", "verres": n + 1}
+	return true
+
+
+## Keg on the shoulder or a stack of dirty glasses, bottom of the view, like any held item.
+func _update_carry_view(delta: float) -> void:
+	var key := "%s:%s:%s" % [carry_kind(), carry.get("drink", ""), carry.get("verres", carry.get("full", ""))]
+	if key != _carry_key:
+		_carry_key = key
+		for c in _carry_view.get_children():
+			c.queue_free()
+		match carry_kind():
+			"fut":
+				var k := Props.blend("bar/fut")
+				k.position = Vector3(0.0, -0.62, -0.62)
+				k.rotation = Vector3(0.35, 0.4, 0.0)
+				_carry_view.add_child(k)
+				if not carry.get("full", true):
+					var l := Geo.label(_carry_view, "VIDE", Vector3(0.0, -0.3, -0.6), 40, Color(1, 0.85, 0.5), 0.0, 8)
+					l.pixel_size = 0.0015
+			"verres":
+				for i in int(carry.verres):
+					var g := Glass.make(false)
+					g.set_dirty()
+					g.position = Vector3(0.22 + (i % 2) * 0.09, -0.34 + (i / 2) * 0.03, -0.5 - (i / 2) * 0.05)
+					_carry_view.add_child(g)
+		for mi: MeshInstance3D in _carry_view.find_children("*", "MeshInstance3D", true, false):
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var sway := Vector3(sin(_bob) * 0.012, absf(cos(_bob)) * -0.015, 0.0)
+	_carry_view.position = _carry_view.position.lerp(sway, minf(1.0, delta * 8.0))
 
 
 ## Coins fly from a cash box into the boss's pocket with rising marimba notes.

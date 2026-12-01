@@ -8,6 +8,7 @@ signal reputation_changed(points: float, level: int)
 signal opened_changed(open: bool)
 signal day_started(day: int)
 signal toast(text: String, color: Color)
+signal message(msg: Dictionary)
 
 const SAVE_PATH := "user://entrepotes.json"
 const DAY_START := 16.0 * 60.0
@@ -26,9 +27,30 @@ var paused := false
 var orders: Array = []        # item ids delivered next morning
 var deliveries: Array = []    # parcels waiting at the door (item ids)
 var stock: Array = []         # unpacked but not placed (item ids)
+## Servings left in the keg under each tap (drink id -> demis), -1 = no keg plugged.
+var kegs := {}
+var glasses_clean := 0
+var glasses_total := 0
+## Phone data: SMS ({from, text, day, t, read}), bank statement ({label, amount, day, t}),
+## client reviews ({name, stars, text, day}).
+var messages: Array = []
+var ledger: Array = []
+var reviews: Array = []
 var staff: Array = []         # hired staff ids
 var staff_pending: Array = [] # hired today, arrive tomorrow
 var zones_cleared: Array = []
+var works: Array = []           # zone ids the Gros Bras clear tonight
+## Covering of each 50 cm of room wall ("d:line:pos" -> wallpaper id); missing = tired render.
+var wall_finish := {}
+## Last night's grades by review category (1..5 stars).
+var grades := {}
+## Second-hand listings of the day on Le Bon Coup, and the trend of the week.
+var market: Array = []
+## Height of the false ceiling (index in Catalog.CEILINGS), and the one ordered for tonight.
+var ceiling := 0
+var ceiling_work := -1
+var trend := {}
+var _lid := 0
 var layout := {}
 var tutorial_step := 0
 
@@ -47,9 +69,25 @@ func reset() -> void:
 	orders = []
 	deliveries = ["poing"]
 	stock = []
+	kegs = {"blonde": 30.0, "ambree": -1.0, "limonade": 30.0}
+	glasses_clean = 10
+	glasses_total = 10
+	messages = []
+	ledger = []
+	reviews = []
+	for w in Catalog.WELCOME:
+		messages.push_front({"from": w[0], "text": w[1], "day": 1, "t": "15:58", "read": false})
 	staff = []
 	staff_pending = []
 	zones_cleared = []
+	works = []
+	wall_finish = {}
+	grades = {}
+	market = []
+	trend = {}
+	ceiling = 0
+	ceiling_work = -1
+	new_market()
 	layout = {}
 	tutorial_step = 0
 	time_scale = 1.0
@@ -59,24 +97,57 @@ func reset() -> void:
 
 
 func _new_ledger() -> void:
-	tonight = {"income": 0, "clients": 0, "happy": 0, "angry": 0, "fights": 0, "kicked": 0, "repairs": 0, "cleaned": 0, "rep": 0.0, "spent": 0}
+	tonight = {"income": 0, "clients": 0, "happy": 0, "angry": 0, "fights": 0, "kicked": 0, "repairs": 0, "cleaned": 0, "rep": 0.0, "spent": 0,
+		"complaints": {}, "perfect": 0, "served": 0, "metrics": {}}
+
+
+func complain(reason: String) -> void:
+	tonight.complaints[reason] = int(tonight.complaints.get(reason, 0)) + 1
 
 
 func add_money(amount: int, reason := "") -> void:
 	money += amount
 	if amount > 0:
 		tonight.income += amount
+	_book(reason if reason != "" else "Recette", amount)
 	money_changed.emit(money, amount)
 
 
-func spend(amount: int) -> bool:
+func spend(amount: int, label := "Dépense") -> bool:
 	if money < amount:
 		toast.emit("Pas assez d'argent (%s)" % fmt(amount), UiTheme.BAD)
 		return false
 	money -= amount
 	tonight.spent += amount
+	_book(label, -amount)
 	money_changed.emit(money, -amount)
 	return true
+
+
+func _book(label: String, amount: int) -> void:
+	if amount == 0:
+		return
+	# Till collections of the same evening pile up on one line, like a real statement.
+	if ledger.size() > 0 and ledger[0].label == label and ledger[0].day == day and amount > 0 and ledger[0].amount > 0:
+		ledger[0].amount += amount
+		ledger[0].t = clock_text()
+		return
+	ledger.push_front({"label": label, "amount": amount, "day": day, "t": clock_text()})
+	if ledger.size() > 60:
+		ledger.resize(60)
+
+
+## A text message on the boss's phone.
+func notify(from: String, text: String) -> void:
+	var m := {"from": from, "text": text, "day": day, "t": clock_text(), "read": false}
+	messages.push_front(m)
+	if messages.size() > 80:
+		messages.resize(80)
+	message.emit(m)
+
+
+func unread() -> int:
+	return messages.filter(func(m: Dictionary) -> bool: return not m.read).size()
 
 
 func add_reputation(points: float) -> void:
@@ -88,6 +159,7 @@ func add_reputation(points: float) -> void:
 		level = lv
 		if up:
 			toast.emit("Nouveau rang : %s !" % Catalog.LEVELS[lv][1], UiTheme.GOLD)
+			notify("Mairie du quartier", "Félicitations ! Votre établissement est désormais classé « %s ». Le maire passera boire un coup." % Catalog.LEVELS[lv][1])
 	reputation_changed.emit(reputation, level)
 
 
@@ -127,6 +199,9 @@ func salaries() -> int:
 func end_night() -> Dictionary:
 	var pay := salaries()
 	money -= pay
+	if pay > 0:
+		_book("Salaires de la nuit", -pay)
+	_night_reviews()
 	tonight.salaries = pay
 	tonight.day = day
 	last_night = tonight.duplicate()
@@ -137,10 +212,74 @@ func end_night() -> Dictionary:
 	orders = []
 	staff.append_array(staff_pending)
 	staff_pending = []
+	for zid in works:
+		if not zones_cleared.has(zid):
+			zones_cleared.append(zid)
+		for z in Catalog.ZONES:
+			if z.id == zid:
+				notify("Les Gros Bras", "Chantier terminé ! « %s » est déblayé et la cloison a sauté. Ton bar vient de s'agrandir, patron." % z.name)
+	works = []
+	if ceiling_work > ceiling:
+		ceiling = ceiling_work
+		notify("Les Gros Bras", "Faux plafond rehaussé à %s m ! Ça respire dans ton bar, patron." % str(Catalog.CEILINGS[ceiling].h).replace(".", ","))
+	ceiling_work = -1
 	_new_ledger()
 	money_changed.emit(money, -pay)
 	day_started.emit(day)
+	new_market()
+	notify("Banque Agricolo", "Bonjour, solde de votre compte pro au réveil : %s. Bonne journée !" % fmt(money))
+	var mum: Array = Catalog.MUM_TEXTS
+	if randf() < 0.6:
+		notify("Maman", mum[randi() % mum.size()])
 	return last_night
+
+
+## The evening is graded on décor, cleanliness, fun and service, against what people
+## expect from a bar of your rank: a new bar gets the benefit of the doubt, a famous
+## one is judged harshly. A few clients write a review, mostly about the weakest point.
+func _night_reviews() -> void:
+	var m: Dictionary = tonight.get("metrics", {})
+	var lv := float(level)
+	var cp: Dictionary = tonight.get("complaints", {})
+	var g := {}
+	var deco_exp := -1.2 + lv * 0.65
+	g.deco = 3.0 + (float(m.get("beauty", -1.0)) - deco_exp) * 1.1
+	var mess_ok := maxf(3.0, 10.0 - lv)
+	g.proprete = 3.0 + (mess_ok - float(m.get("mess", 0))) / 3.0 - float(cp.get("sale", 0)) * 0.3
+	var fun_exp := 1.0 + lv * 0.8
+	g.amusement = 3.0 + (float(m.get("fun", 1)) - fun_exp) / 1.2
+	var waits := float(cp.get("service", 0)) + float(cp.get("attente", 0)) + float(cp.get("sec", 0)) * 1.5
+	var wait_ok := maxf(1.0, 4.0 - lv * 0.4)
+	g.service = 3.0 + (wait_ok - waits) / 1.5 + minf(float(tonight.get("perfect", 0)) * 0.15, 1.0)
+	for k in g:
+		g[k] = clampf(g[k], 1.0, 5.0)
+	grades = g
+	var clients := int(tonight.clients)
+	if clients == 0:
+		return
+	var worst := "deco"
+	for k in g:
+		if g[k] < g[worst]:
+			worst = k
+	var names: Array = Catalog.CLIENT_NAMES
+	for i in mini(3, 1 + clients / 5):
+		var cat: String = worst if (i == 0 or randf() < 0.45) else g.keys()[randi() % g.size()]
+		var stars := clampi(int(round(g[cat] + randf_range(-0.4, 0.4))), 1, 5)
+		var tier := "bad" if stars <= 2 else ("mid" if stars == 3 else "good")
+		var texts: Array = Catalog.REVIEW_TEXTS[cat][tier]
+		reviews.push_front({"name": names[randi() % names.size()], "stars": stars, "text": texts[randi() % texts.size()], "day": day, "cat": cat})
+	if reviews.size() > 30:
+		reviews.resize(30)
+
+
+## Average stars of the reviews (3.0 when nobody wrote anything yet).
+func rating() -> float:
+	if reviews.is_empty():
+		return 3.0
+	var t := 0.0
+	for r in reviews:
+		t += float(r.stars)
+	return t / reviews.size()
 
 
 static func fmt(amount: int) -> String:
@@ -159,8 +298,9 @@ func has_save() -> bool:
 func save_game() -> void:
 	var data := {
 		"version": 1, "money": money, "day": day, "reputation": reputation, "orders": orders, "deliveries": deliveries,
-		"stock": stock, "staff": staff, "staff_pending": staff_pending, "zones": zones_cleared, "layout": layout,
-		"tutorial": tutorial_step, "last_night": last_night,
+		"stock": stock, "staff": staff, "staff_pending": staff_pending, "zones": zones_cleared, "works": works, "walls": wall_finish, "grades": grades, "market": market, "trend": trend, "ceiling": ceiling, "ceiling_work": ceiling_work, "layout": layout,
+		"tutorial": tutorial_step, "last_night": last_night, "kegs": kegs, "glasses": glasses_total,
+		"messages": messages.slice(0, 40), "ledger": ledger.slice(0, 40), "reviews": reviews.slice(0, 20),
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
@@ -181,16 +321,82 @@ func load_game() -> bool:
 	level = Catalog.level_for(reputation)
 	orders = data.get("orders", [])
 	deliveries = data.get("deliveries", [])
-	stock = data.get("stock", [])
+	stock = data.get("stock", []).map(func(id: String) -> String: return Catalog.fix_id(id))
 	staff = data.get("staff", [])
 	staff_pending = data.get("staff_pending", [])
 	zones_cleared = data.get("zones", [])
+	works = data.get("works", [])
+	wall_finish = data.get("walls", {})
+	grades = data.get("grades", {})
+	market = data.get("market", [])
+	ceiling = int(data.get("ceiling", 0))
+	ceiling_work = int(data.get("ceiling_work", -1))
+	trend = data.get("trend", {})
 	layout = data.get("layout", {})
 	tutorial_step = int(data.get("tutorial", 99))
 	last_night = data.get("last_night", {})
+	if data.has("kegs"):
+		kegs = data.kegs
+	# Glasses lying around are not saved: everything is clean again in the morning.
+	glasses_total = int(data.get("glasses", glasses_total))
+	glasses_clean = glasses_total
+	messages = data.get("messages", [])
+	ledger = data.get("ledger", [])
+	reviews = data.get("reviews", [])
 	return true
 
 
 func delete_save() -> void:
 	if has_save():
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
+
+
+# ---------------------------------------------------------------- Le Bon Coup market
+
+## Fresh second-hand listings for the day (they expire at night), and a new trend
+## every week.
+func new_market() -> void:
+	market = []
+	var att := []
+	var deco := []
+	for id in Catalog.ITEMS:
+		var it: Dictionary = Catalog.ITEMS[id]
+		if it.price <= 0 or it.kind in ["boisson"] or it.level > level + 1:
+			continue
+		(att if it.kind == "attraction" else deco).append(id)
+	att.shuffle()
+	deco.shuffle()
+	var picks := att.slice(0, mini(4, att.size())) + deco.slice(0, mini(3, deco.size()))
+	for id in picks:
+		var it: Dictionary = Catalog.ITEMS[id]
+		var r := randf()
+		var cond := "bon" if r < 0.4 else ("use" if r < 0.75 else ("hs" if r < 0.9 else "neuf"))
+		var cd: Dictionary = Catalog.CONDITIONS[cond]
+		var price := int(round(float(it.price) * float(cd.mult) * randf_range(0.88, 1.12) / 5.0)) * 5
+		_lid += 1
+		market.append({"lid": "%d_%d" % [day, _lid], "item": id, "cond": cond, "price": maxi(price, 5),
+			"seller": Catalog.SELLERS[randi() % Catalog.SELLERS.size()], "temper": randf(), "views": randi_range(3, 60),
+			"haggled": false, "sold": false})
+	if trend.is_empty() or day >= int(trend.get("until", 0)):
+		var pool := Catalog.ITEMS.keys().filter(func(k: String) -> bool: return Catalog.ITEMS[k].kind == "attraction" and Catalog.ITEMS[k].price > 0 and Catalog.ITEMS[k].level <= level + 2)
+		if pool.size() > 0:
+			var tid: String = pool[randi() % pool.size()]
+			trend = {"item": tid, "until": day + 7}
+			if day > 1:
+				notify("Le Bon Coup", "Tendance de la semaine : « %s » est à la mode dans le quartier ! Les clients vont se l'arracher." % Catalog.ITEMS[tid].name)
+
+
+func trend_item() -> String:
+	return str(trend.get("item", "")) if day < int(trend.get("until", 0)) else ""
+
+
+func listing(lid: String) -> Dictionary:
+	for l in market:
+		if l.lid == lid:
+			return l
+	return {}
+
+
+## Number of a given item on order, whatever its condition.
+func ordered(id: String) -> int:
+	return orders.filter(func(o: String) -> bool: return Catalog.base_id(o) == id).size()

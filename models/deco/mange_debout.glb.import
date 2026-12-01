@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://h1gv3q4u5t1a"
-path="res://.godot/imported/grattage.glb-1b0f47fd663815fc9e891dd0a576b103.scn"
+uid="uid://dtvyjp8n7vsrf"
+path="res://.godot/imported/mange_debout.glb-6768f64cd5eb5c4624c659614e5f0a8c.scn"
 
 [deps]
 
-source_file="res://models/bar/grattage.glb"
-dest_files=["res://.godot/imported/grattage.glb-1b0f47fd663815fc9e891dd0a576b103.scn"]
+source_file="res://models/deco/mange_debout.glb"
+dest_files=["res://.godot/imported/mange_debout.glb-6768f64cd5eb5c4624c659614e5f0a8c.scn"]
 
 [params]
 

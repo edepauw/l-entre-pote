@@ -17,6 +17,17 @@ static func create(id: String) -> Parcel:
 
 func _build() -> void:
 	var it: Dictionary = Catalog.item(item_id)
+	if it.has("drink"):
+		# A keg comes as it is, no box.
+		var k := Props.blend("bar/fut")
+		k.scale = Vector3.ONE * 1.3
+		add_child(k)
+		var tag := Geo.label(self, it.name, Vector3(0, 0.95, 0), 34, Color(1, 1, 1), 0.0, 8)
+		tag.pixel_size = 0.0035
+		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		add_to_group("holdable")
+		add_to_group("parcel")
+		return
 	var big: bool = it.get("kind", "") == "attraction"
 	var s := 1.15 if big else 0.75
 	var tan := Geo.std(Color(0.72, 0.55, 0.36))
@@ -38,6 +49,10 @@ func hold_action(actor: Node) -> Dictionary:
 	var role: String = actor.get("role") if actor.get("role") != null else "patron"
 	if role != "patron":
 		return {}
+	if Catalog.item(item_id).has("drink"):
+		if actor.get("carry") != null and not actor.carry.is_empty():
+			return {"text": "Tu as déjà les mains prises", "job": "hint", "time": 1.0}
+		return {"text": "Prendre le %s" % Catalog.item(item_id).name.to_lower(), "time": 0.8, "job": "parcel", "verb": "Portage"}
 	return {"text": "Déballer : %s" % Catalog.item(item_id).get("name", "?"), "time": 1.3, "job": "parcel", "verb": "Déballage"}
 
 

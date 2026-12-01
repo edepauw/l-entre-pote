@@ -21,6 +21,13 @@ var sat := 50.0
 var visits := 0
 var max_visits := 3
 var waits := 0
+var order := ""
+## Challenge to the boss: machine, money at stake, the score he must beat.
+var defi_machine: Placeable
+var bet := 0
+var defi_score := 0
+var _challenged := false
+const SERVE_PATIENCE := 40.0
 var speed := 2.3
 var ko := false
 var thrown := false
@@ -32,6 +39,7 @@ var act := ""
 var trouble_cd := 0.0
 var _bubble: Label3D
 var _bubble_t := 0.0
+var _talk_t := 0.0
 var _stuck := 0.0
 var _last_pos := Vector3.ZERO
 var _dest := Vector3.ZERO
@@ -57,6 +65,8 @@ func setup(w: World, model: String, nm: String, trouble := false) -> void:
 	avatar.setup(model, nm, Color(1, 1, 1))
 	avatar.tag.font_size = 30
 	avatar.tag.visibility_range_end = 11.0
+	# Up close the name would fill the screen: you can see who it is anyway.
+	avatar.tag.visibility_range_begin = 3.2
 	agent = NavigationAgent3D.new()
 	agent.path_desired_distance = 0.45
 	agent.target_desired_distance = 0.35
@@ -70,7 +80,9 @@ func setup(w: World, model: String, nm: String, trouble := false) -> void:
 	_bubble.font_size = 34
 	_bubble.outline_size = 10
 	_bubble.pixel_size = 0.005
-	_bubble.position.y = 2.6
+	# Grows upwards from above the name tag, so the two never overlap.
+	_bubble.position.y = 2.5
+	_bubble.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	_bubble.modulate = Color(1, 1, 1)
 	_bubble.visible = false
 	_bubble.width = 420
@@ -83,6 +95,22 @@ func setup(w: World, model: String, nm: String, trouble := false) -> void:
 	add_to_group("holdable")
 
 
+## Feeds PoteLife: walking speed, who to look at, mouth moving while a bubble is up.
+func _update_life(spd: float) -> void:
+	var life := avatar.life
+	if life == null:
+		return
+	life.speed = spd
+	_talk_t -= get_physics_process_delta_time()
+	life.talking = _talk_t > 0.0
+	var p: Node3D = world.player if world else null
+	life.look_at = Vector3.ZERO
+	if p and spd < 0.3 and global_position.distance_to(p.global_position) < 5.0 and state in ["commande", "boire", "wander", "choose", "go"]:
+		life.look_at = p.global_position + Vector3(0, 1.6, 0)
+	elif _look != Vector3.ZERO and state == "use":
+		life.look_at = _look
+
+
 func level() -> int:
 	return clampi(int(floor((global_position.y + 0.8) / Structure.LEVEL_H)), 0, 2)
 
@@ -92,6 +120,7 @@ func say(text: String, col := Color(1, 1, 1), dur := 2.8) -> void:
 	_bubble.modulate = col
 	_bubble.visible = true
 	_bubble_t = dur
+	_talk_t = minf(dur, 0.5 + text.length() * 0.05)
 
 
 func go_to(p: Vector3) -> void:
@@ -143,6 +172,7 @@ func _physics_process(delta: float) -> void:
 		velocity.y -= 18.0 * delta
 	move_and_slide()
 	var flat_v := Vector2(velocity.x, velocity.z)
+	_update_life(flat_v.length())
 	if flat_v.length() > 0.2:
 		avatar.rotation.y = lerp_angle(avatar.rotation.y, atan2(velocity.x, velocity.z), minf(1.0, delta * 10.0))
 		avatar.locomote(flat_v.length())
@@ -177,15 +207,24 @@ func _think(delta: float) -> void:
 				_drop_target("cassé" if target and is_instance_valid(target) else "")
 				return
 			if arrived():
-				state = "use"
 				var sw := target.slot_world(slot)
 				_look = sw[1]
-				timer = float(target.data.use_time) * randf_range(0.8, 1.2)
-				var anim: String = target.data.get("anim", "idle")
-				avatar.play(anim)
-				avatar.set_process(false)
+				if target.id == "comptoir":
+					# At the bar you wait for the boss (or Sophie) to serve you.
+					state = "commande"
+					_order_drink()
+				else:
+					_start_use()
 			elif timer < 0.0:
 				_drop_target("")
+		"commande":
+			if target == null or not is_instance_valid(target) or target.broken:
+				_drop_target("cassé")
+				return
+			if timer <= 0.0:
+				_drop_target("service")
+				sat -= 6.0
+				Game.add_reputation(-0.5)
 		"use":
 			if target == null or not is_instance_valid(target) or target.broken:
 				_drop_target("cassé")
@@ -196,6 +235,22 @@ func _think(delta: float) -> void:
 		"wander":
 			if arrived() and timer <= 0.0:
 				state = "choose"
+		"boire":
+			_drink_tick(delta)
+		"defi":
+			if defi_machine == null or not is_instance_valid(defi_machine) or defi_machine.broken:
+				_end_defi()
+				return
+			_look = world.player.global_position + Vector3(0, 1.6, 0)
+			if timer <= 0.0:
+				say(["Dégonflé !", "Bon, t'as peur de perdre, c'est ça ?", "Pfff. Même pas cap'."][randi() % 3], Color(1, 0.75, 0.55), 2.5)
+				Game.add_reputation(-0.3)
+				_end_defi()
+		"duel":
+			_look = defi_machine.global_position if defi_machine and is_instance_valid(defi_machine) else Vector3.ZERO
+		"servi":
+			if timer < -8.0:
+				_drop_target("")
 		"leave":
 			if not _has_dest:
 				go_to(world.exit_point())
@@ -207,11 +262,82 @@ func _think(delta: float) -> void:
 		trouble_cd -= delta
 		if trouble_cd <= 0.0:
 			_start_trouble()
+	if not Game.is_open and state == "defi":
+		_end_defi()
 	if not Game.is_open and state in ["choose", "wander"]:
 		_leave()
 
 
+## A nice room makes people stay for more rounds; a grim one sends them home early.
+var _looked_around := false
+
+
+func _look_around() -> void:
+	_looked_around = true
+	var b := world.beauty()
+	max_visits = clampi(max_visits + int(round(b * 0.7)), 1, 8)
+	if randf() < 0.45:
+		var good := ["Oh, c'est mignon ici !", "Belle déco, dis donc.", "J'adore le papier peint !", "Ça, c'est un bar chaleureux."]
+		var meh := ["Hmm… ça fait un peu hangar.", "C'est un peu glauque, non ?", "Faudrait un coup de peinture ici.", "Brr, on se croirait dans un garage."]
+		if b >= 2.0:
+			say(good[randi() % good.size()], UiTheme.GOOD, 2.5)
+		elif b < 0.3:
+			say(meh[randi() % meh.size()], Color(1, 0.8, 0.6), 2.5)
+
+
+## Now and then a client dares the boss to a game, with money on it.
+func _maybe_challenge() -> bool:
+	if _challenged or is_trouble or role != "client" or visits < 1 or not Game.is_open or randf() > 0.12:
+		return false
+	_challenged = true
+	for o in get_tree().get_nodes_in_group("npc"):
+		if o is Npc and o.state == "defi":
+			return false
+	var machines := world.attractions().filter(func(p: Placeable) -> bool: return Catalog.GAMES.has(p.id) and not p.broken)
+	if machines.is_empty():
+		return false
+	defi_machine = machines[randi() % machines.size()]
+	bet = [10, 20, 20, 30, 50][randi() % 5] + Game.level * 10
+	defi_score = int(280 + 640 * pow(randf(), 0.85))
+	state = "defi"
+	timer = 75.0
+	var sw := defi_machine.global_position + (global_position - defi_machine.global_position).normalized() * (maxf(defi_machine.size.x, defi_machine.size.y) * 0.5 + 0.7)
+	go_to(world.client_point(sw))
+	say("Hé patron ! Un défi au %s ? %s que je te bats !" % [defi_machine.data.name, Game.fmt(bet)], Color(1, 0.9, 0.5), 8.0)
+	Game.toast.emit("Défi : %s t'attend au %s (mise %s)" % [display_name, defi_machine.data.name, Game.fmt(bet)], Color(1, 0.85, 0.4))
+	return true
+
+
+func duel_started() -> void:
+	state = "duel"
+	say("Allez, montre-moi ce que tu vaux !", Color(1, 0.9, 0.5), 2.0)
+
+
+func duel_over(boss_won: bool) -> void:
+	if boss_won:
+		Game.add_money(bet, "Pari gagné · %s" % display_name)
+		Game.add_reputation(1.2)
+		say(["Bien joué patron… Je reviendrai !", "Pfff, t'as eu de la chance.", "Respect. T'es le boss."][randi() % 3], UiTheme.GOOD, 3.0)
+		sat += 4.0
+	else:
+		Game.add_money(-bet, "Pari perdu · %s" % display_name)
+		Game.add_reputation(0.3)
+		say("Haha ! Tu me dois %s… et la tournée !" % Game.fmt(bet), Color(1, 0.9, 0.5), 3.0)
+		sat += 12.0
+	_end_defi()
+
+
+func _end_defi() -> void:
+	defi_machine = null
+	_look = Vector3.ZERO
+	state = "choose"
+
+
 func _choose() -> void:
+	if not _looked_around and role == "client":
+		_look_around()
+	if _maybe_challenge():
+		return
 	if visits >= max_visits:
 		_leave()
 		return
@@ -227,6 +353,15 @@ func _choose() -> void:
 			w *= 3.0
 		if p.is_full():
 			w *= 0.5
+		if p.id == Game.trend_item():
+			w *= 1.8
+		w *= p.record_pull()
+		# Clients like variety: the third baby-foot doesn't excite anyone.
+		var same := 0
+		for q: Placeable in world.attractions():
+			if q.id == p.id:
+				same += 1
+		w /= 1.0 + 0.5 * (same - 1)
 		if w > best_w:
 			best_w = w
 			best = p
@@ -252,6 +387,207 @@ func _choose() -> void:
 	timer = 40.0
 
 
+func _start_use() -> void:
+	state = "use"
+	timer = float(target.data.use_time) * randf_range(0.8, 1.2)
+	avatar.play(target.data.get("anim", "idle"))
+	avatar.set_process(false)
+
+
+## Picks something on tap. Asking for a drink that is not plugged in tells the boss
+## what he should stock; with nothing on tap at all, the client walks away.
+func _order_drink() -> void:
+	var bar := Bar.of(world)
+	var on_tap := []
+	for d in Catalog.DRINKS:
+		if bar and bar.available(d):
+			on_tap.append(d)
+	if on_tap.is_empty():
+		say(["Y'a plus rien à boire ?!", "Même pas une bière ? Je m'en vais.", "Le bar est à sec !"][randi() % 3], Color(1, 0.75, 0.55), 3.0)
+		Game.complain("sec")
+		sat -= 12.0
+		Game.add_reputation(-0.8)
+		_drop_target("")
+		visits += 1
+		return
+	var ids := Catalog.DRINKS.keys()
+	var wish: String = ids[randi() % ids.size()]
+	order = wish if wish in on_tap else on_tap[randi() % on_tap.size()]
+	var d: Dictionary = Catalog.DRINKS[order]
+	var text: String = d.asks[randi() % d.asks.size()]
+	if wish != order:
+		text = "Pas de %s ? Bon… %s alors." % [Catalog.DRINKS[wish].name.trim_prefix("une "), d.name]
+		sat -= 3.0
+	timer = SERVE_PATIENCE * randf_range(0.85, 1.15)
+	say(text, (d.color as Color).lerp(Color.WHITE, 0.45), timer)
+
+
+## Served by Sophie: a decent glass, poured off-screen (still costs a glass and a demi).
+func serve() -> void:
+	if state != "commande":
+		return
+	var bar := Bar.of(world)
+	if bar == null or not bar.staff_pour(order):
+		return
+	Sfx.play_at("pour", global_position, 1.0)
+	receive({"drink": order, "fill": 0.88, "quality": "bien"})
+
+
+## Takes the glass handed over the zinc. Returns false (and keeps the boss's glass in his
+## hand) when it is not what was ordered.
+func receive(g: Dictionary) -> bool:
+	if state != "commande" and state != "servi":
+		return false
+	var lines: Dictionary = Catalog.SERVED_LINES
+	if g.drink != order:
+		say(lines.faux[randi() % lines.faux.size()] + " (" + Catalog.DRINKS[order].name + ")", Color(1, 0.75, 0.55), 2.5)
+		sat -= 3.0
+		return false
+	var q: String = g.get("quality", "bien")
+	Game.tonight.served = int(Game.tonight.get("served", 0)) + 1
+	if q == "parfait":
+		Game.tonight.perfect = int(Game.tonight.get("perfect", 0)) + 1
+	var col := UiTheme.GOOD if q in ["parfait", "bien"] else Color(1, 0.75, 0.55)
+	say(lines[q][randi() % lines[q].size()], col, 2.2)
+	var mood := clampf(1.0 + world.mood_at(global_position) * 0.12, 0.4, 1.8)
+	var bonus: float = {"parfait": 1.6, "bien": 1.0, "leger": 0.4, "deborde": 0.5}[q]
+	# Pays into the till of the counter; a perfect pint earns a tip.
+	var p := target
+	var res := p.use_done(1.0)
+	if res == "ok" and q == "parfait":
+		p.cash = mini(p.cash + 2, int(p.data.get("cap", 60)))
+	sat += 9.0 * mood * bonus
+	Game.add_reputation(0.25 * mood * bonus)
+	if q == "leger":
+		sat -= 4.0
+	visits += 1
+	_drop_target("")
+	_start_drinking(g)
+	return true
+
+
+# ---------------------------------------------------------------- drinking around
+
+var _glass: Glass
+var _sips := 0.0
+var _sip_t := 0.0
+var _move_t := 0.0
+
+
+func _start_drinking(g: Dictionary) -> void:
+	state = "boire"
+	timer = randf_range(24.0, 40.0) * (1.0 + clampf(world.beauty(), -1.0, 4.0) * 0.12)
+	_sip_t = randf_range(2.0, 4.0)
+	avatar.gesture("interact-right", 0.5)
+	_glass = Glass.make(false)
+	_glass.scale = Vector3.ONE * 1.4
+	_glass.set_drink(g.drink)
+	_glass.set_fill(float(g.fill))
+	_sips = float(g.fill)
+	var skel := avatar.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+	var att := BoneAttachment3D.new()
+	att.bone_name = "arm-right"
+	skel.add_child(att)
+	var hand := Node3D.new()
+	hand.position = Vector3(-0.115, 0, 0.0)
+	att.add_child(hand)
+	hand.add_child(_glass)
+	_glass.set_meta("hand", hand)
+	_drink_spot()
+
+
+var _stand_at: Placeable
+
+
+func _release_stand() -> void:
+	if _stand_at and is_instance_valid(_stand_at):
+		var users: Array = _stand_at.get_meta("standers", [])
+		users.erase(self)
+		_stand_at.set_meta("standers", users)
+	_stand_at = null
+
+
+## Goes to stand at a free standing table, else by a table, a stool or the sofa, or just
+## strolls around.
+func _drink_spot() -> void:
+	_release_stand()
+	var tables := []
+	for p in world.placed_root.get_children():
+		if p is Placeable and int(p.data.get("standing", 0)) > 0 and not p.is_queued_for_deletion():
+			var users: Array = p.get_meta("standers", []).filter(func(u: Node) -> bool: return is_instance_valid(u))
+			if users.size() < int(p.data.standing):
+				tables.append(p)
+	if tables.size() > 0 and randf() < 0.85:
+		var t: Placeable = tables[randi() % tables.size()]
+		var users: Array = t.get_meta("standers", []).filter(func(u: Node) -> bool: return is_instance_valid(u))
+		var side := 0 if users.is_empty() else 1
+		users.append(self)
+		t.set_meta("standers", users)
+		_stand_at = t
+		var a := t.rotation.y + side * PI + randf_range(-0.3, 0.3)
+		go_to(world.client_point(t.global_position + Vector3(cos(a), 0, sin(a)) * 0.62))
+		_look = t.global_position + Vector3(0, 1.1, 0)
+		_move_t = 999.0
+		return
+	var spots := []
+	for p in world.placed_root.get_children():
+		if p is Placeable and p.id in ["table", "tabouret", "canape", "plante", "lampe", "palmier"] and p.global_position.distance_to(global_position) < 18.0:
+			spots.append(p)
+	var to: Vector3
+	if spots.size() > 0 and randf() < 0.75:
+		var s: Placeable = spots[randi() % spots.size()]
+		var a := randf() * TAU
+		to = s.global_position + Vector3(cos(a), 0, sin(a)) * (maxf(s.size.x, s.size.y) * 0.5 + 0.45)
+		_look = s.global_position + Vector3(0, 1, 0)
+		to = world.client_point(to)
+	else:
+		to = world.wander_point(global_position)
+		_look = Vector3.ZERO
+	go_to(to)
+	_move_t = randf_range(9.0, 16.0)
+
+
+func _drink_tick(delta: float) -> void:
+	if _glass and is_instance_valid(_glass):
+		# The hand swings with the walk; the glass stays upright.
+		var hand: Node3D = _glass.get_meta("hand")
+		_glass.global_transform = Transform3D(Basis().scaled(Vector3.ONE * 1.4), hand.global_position + Vector3(0, -0.1, 0))
+	if not arrived():
+		return
+	avatar.play("holding-right")
+	_sip_t -= delta
+	if _sip_t <= 0.0:
+		_sip_t = randf_range(3.5, 6.0)
+		avatar.gesture("emote-yes", 0.7)
+		_sips = maxf(0.0, _sips - randf_range(0.12, 0.22))
+		if _glass:
+			_glass.set_fill(_sips)
+		if randf() < 0.12:
+			say(Catalog.HAPPY_LINES[randi() % Catalog.HAPPY_LINES.size()], UiTheme.GOOD)
+	_move_t -= delta
+	if _move_t <= 0.0 and timer > 8.0:
+		_drink_spot()
+	if timer <= 0.0 or _sips <= 0.0:
+		_finish_drinking()
+
+
+func _finish_drinking() -> void:
+	_release_stand()
+	var at := _glass.global_position if _glass and is_instance_valid(_glass) else global_position
+	_drop_glass()
+	avatar.gesture("interact-right", 0.6)
+	DirtyGlass.put_down(world, at, global_position)
+	_look = Vector3.ZERO
+	state = "choose"
+
+
+func _drop_glass() -> void:
+	if _glass and is_instance_valid(_glass):
+		var att: Node = (_glass.get_meta("hand") as Node).get_parent()
+		att.queue_free()
+	_glass = null
+
+
 func _drop_target(reason: String) -> void:
 	if target and is_instance_valid(target):
 		target.release(self)
@@ -268,6 +604,8 @@ func _drop_target(reason: String) -> void:
 func _finish_use() -> void:
 	var p := target
 	var res := p.use_done(2.5 if is_trouble else 1.0)
+	if res == "ok" and Catalog.GAMES.has(p.id):
+		p.client_try_record(self)
 	visits += 1
 	var mood := clampf(1.0 + world.mood_at(global_position) * 0.12, 0.4, 1.8)
 	if res == "ok":
@@ -287,12 +625,16 @@ func _finish_use() -> void:
 
 
 func _grumble(reason: String) -> void:
+	if role == "client":
+		Game.complain(reason)
 	var lines: Array = Catalog.GRUMBLE_LINES.get(reason, [])
 	if lines.size() > 0:
 		say(lines[randi() % lines.size()], Color(1, 0.75, 0.55))
 
 
 func _leave() -> void:
+	_drop_glass()
+	_release_stand()
 	if target and is_instance_valid(target):
 		target.release(self)
 	target = null
@@ -443,6 +785,8 @@ func knock_out(push: Vector3, by: Npc = null) -> void:
 
 
 func _leave_slot() -> void:
+	_drop_glass()
+	_release_stand()
 	if target and is_instance_valid(target):
 		target.release(self)
 	target = null
@@ -517,10 +861,18 @@ func hold_action(actor: Node) -> Dictionary:
 	if thrown or actor == self:
 		return {}
 	var r: String = actor.get("role") if actor.get("role") != null else "patron"
-	if r not in ["patron", "securite"] or role != "client":
+	if r not in ["patron", "securite", "caisse"] or role != "client":
 		return {}
 	if is_trouble and (revealed or ko):
 		return {"text": "Sortir %s" % display_name, "time": 0.9, "job": "trouble", "verb": "Expulsion"}
+	if state == "commande" and not ko and actor.has_method("carry_kind"):
+		var want: String = Catalog.DRINKS[order].name
+		var bar := Bar.of(world)
+		if bar and bar.ready_glass(order) >= 0:
+			return {"text": "Servir %s à %s" % [want, display_name], "time": 0.3, "job": "give", "verb": "Service"}
+		return {"text": "%s veut %s : tire-la à la tireuse, derrière le zinc" % [display_name, want], "time": 1.0, "job": "hint"}
+	if state == "commande" and not ko and r == "caisse":
+		return {"text": "Servir %s" % display_name, "time": 1.1, "job": "serve", "verb": "Service"}
 	if ko:
 		return {"text": "Réveiller %s (verre d'eau)" % display_name, "time": 1.0, "job": "wake", "verb": "Réveil"}
 	return {}
@@ -541,6 +893,14 @@ func hold_done(_actor: Node, action: Dictionary) -> void:
 	match action.job:
 		"trouble":
 			throw_out()
+		"serve":
+			serve()
+		"give":
+			var bar := Bar.of(world)
+			var i := bar.ready_glass(order) if bar else -1
+			if i >= 0:
+				state = "servi"
+				bar.serve(i, self)
 		"wake":
 			Sfx.play_at("splat", global_position, 1.2)
 			ko_timer = 0.0

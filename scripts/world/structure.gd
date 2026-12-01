@@ -101,6 +101,8 @@ func _floor_tile(lv: int, x: int, z: int, sid: String) -> void:
 		c = s.color2
 	var parent := levels[lv]
 	var mat: Material = Geo.std(c, 0.55)
+	if s.has("surf"):
+		mat = Geo.surf_from("f_" + sid, s.surf)
 	match sid:
 		"sol_carrelage": mat = Geo.surf("carrelage")
 		"sol_parquet", "plancher": mat = Geo.surf("parquet")

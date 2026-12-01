@@ -19,6 +19,7 @@ var structure: Structure
 var builder: BuildMode
 var nav: NavigationRegion3D
 var placed_root: Node3D
+var zone_walls: Node3D
 var mess_root: Node3D
 var npc_root: Node3D
 var parcel_root: Node3D
@@ -79,10 +80,16 @@ func build_world(load_save: bool) -> void:
 			request_bake()
 			Game.toast.emit("Zone déblayée : %s" % z.name, UiTheme.GOOD))
 		nav.add_child(cz)
+	zone_walls = Node3D.new()
+	nav.add_child(zone_walls)
 	if load_save and Game.layout.size() > 0:
 		_load_layout(Game.layout)
+		for k: String in structure.floors:
+			if Structure.parse(k)[0] > 0 and Game.ceiling < Catalog.CEILINGS.size() - 1:
+				Game.ceiling = Catalog.CEILINGS.size() - 1
 	else:
 		_starter_layout()
+	rebuild_zone_walls()
 	player = Player.new()
 	player.world = self
 	add_child(player)
@@ -259,7 +266,7 @@ func _hangar() -> void:
 	neon.outline_modulate = Color(1.0, 0.25, 0.6)
 	neon.shaded = false
 	neon.pixel_size = 0.006
-	var sub := Geo.label(self, "BAR · TABAC · LOISIRS", Vector3(DOOR_X, 3.9, HALF_Z + 0.35), 70, Color(0.8, 0.95, 1.0), 0.0, 10)
+	var sub := Geo.label(self, "BAR · JEUX · LOISIRS", Vector3(DOOR_X, 3.9, HALF_Z + 0.35), 70, Color(0.8, 0.95, 1.0), 0.0, 10)
 	sub.outline_modulate = Color(0.2, 0.6, 1.0)
 	sub.pixel_size = 0.005
 	sub.shaded = false
@@ -300,15 +307,13 @@ func _dressing() -> void:
 	board.position = Vector3(-5.6, 0, 6.6)
 	board.rotation.y = -0.6
 	add_child(board)
-	var menu := Geo.label(board, "Café ........ 1,50
-Demi ........ 3,00
-Diabolo ..... 2,50
-Grattage ... 2,00", Vector3(0, 0.78, 0.04), 40, Color(0.95, 0.95, 0.9), 0.0, 0)
-	menu.pixel_size = 0.0035
-	menu.position.z = 0.04
-	var sign := Geo.label(board, "Aujourd'hui", Vector3(0, 1.08, 0.04), 48, Color(1, 0.85, 0.5), 0.0, 0)
-	sign.pixel_size = 0.0035
-	sign.position.z = 0.04
+	# Chalk text sized to fit inside the slate (0.6 x 0.8 m, from y 0.45 to 1.25).
+	var head := Geo.label(board, "Aujourd'hui", Vector3(0, 1.14, 0.04), 64, Color(1, 0.85, 0.5), 0.0, 0)
+	head.pixel_size = 0.001
+	var lines := ["Blonde   3,00", "Ambrée   3,50", "Limonade   2,00", "Chips   1,00"]
+	for i in lines.size():
+		var l := Geo.label(board, lines[i], Vector3(0, 0.98 - i * 0.12, 0.04), 52, Color(0.95, 0.95, 0.9), 0.0, 0)
+		l.pixel_size = 0.001
 
 
 func _wall_thing(id: String, at: Vector3, rot: float, y: float, scale := 1.0) -> Node3D:
@@ -317,7 +322,8 @@ func _wall_thing(id: String, at: Vector3, rot: float, y: float, scale := 1.0) ->
 	m.rotation.y = rot
 	var bb := Props.bounds(m)
 	var depth := bb.size.z
-	m.position = at + Vector3(sin(rot), 0, cos(rot)) * (depth * 0.5 + 0.01) + Vector3(0, y, 0)
+	# Off the wall lining (10 cm) of the room.
+	m.position = at + Vector3(sin(rot), 0, cos(rot)) * (depth * 0.5 + 0.11) + Vector3(0, y, 0)
 	return m
 
 
@@ -369,29 +375,21 @@ func _street() -> void:
 
 # ---------------------------------------------------------------- layout
 
+## What the boss finds the first day: the bar, two standing tables, and the previous
+## owner's boxes. Everything else is to buy.
 func _starter_layout() -> void:
-	for x in range(-16, -5):
-		for z in range(-1, 7):
-			structure.floors[Structure.key(0, x, z)] = "sol_carrelage"
-	for x in range(-16, -10):
-		structure.walls[Structure.wkey(0, x, 7, 0)] = "muret"
 	structure.rebuild()
-	place_item("vitrine", Vector3(-12.0, 0, -0.75), 0.0, 0)
-	place_item("comptoir", Vector3(-12.0, 0, 0.55), 0.0, 0)
-	place_item("grattage", Vector3(-7.4, 0, 0.0), 0.0, 0)
-	place_item("table", Vector3(-14.0, 0, 4.2), 0.0, 0)
-	place_item("table", Vector3(-9.0, 0, 4.4), 0.4, 0)
-	for p in [Vector3(-14.9, 0, 4.0), Vector3(-13.1, 0, 4.4), Vector3(-9.9, 0, 4.7), Vector3(-8.1, 0, 4.1)]:
-		place_item("tabouret", p, _rng.randf() * TAU, 0)
-	place_item("plante", Vector3(-16.4, 0, -0.6), 0.0, 0)
-	place_item("poubelle", Vector3(-6.0, 0, 1.6), 0.0, 0)
-	place_item("lampe", Vector3(-16.3, 0, 6.2), 0.0, 0)
+	place_item("etagere", Vector3(-12.0, 0, -0.75), 0.0, 0)
+	place_item("comptoir", Vector3(-12.0, 0, 1.0), 0.0, 0)
+	place_item("mange_debout", Vector3(-9.0, 0, 4.2), 0.0, 0)
+	place_item("mange_debout", Vector3(-13.5, 0, 5.0), 0.0, 0)
+	place_item("cartons", Vector3(-16.2, 0, 8.6), 0.3, 0)
 
 
 func _load_layout(d: Dictionary) -> void:
 	structure.load_data(d.get("structure", {}))
 	for pd in d.get("placed", []):
-		var p := place_item(pd.id, Vector3(pd.x, pd.y, pd.z), float(pd.r), int(pd.get("lv", 0)))
+		var p := place_item(Catalog.fix_id(pd.id), Vector3(pd.x, pd.y, pd.z), float(pd.r), int(pd.get("lv", 0)))
 		p.load_data(pd)
 	for md in d.get("mess", []):
 		spawn_mess(md.k, Vector3(md.x, md.y, md.z))
@@ -415,11 +413,19 @@ func save_game() -> void:
 
 
 func place_item(id: String, pos: Vector3, rot: float, lv: int) -> Placeable:
+	var cond := Catalog.cond_of(id) if "#" in id else ""
+	id = Catalog.base_id(id)
 	var p := Placeable.create(id)
+	if cond != "":
+		var cd: Dictionary = Catalog.CONDITIONS[cond]
+		p.reliability = float(cd.rate)
+		p.wear = minf(float(cd.wear), 100.0)
+		p.broken = p.wear >= 100.0 and p.is_attraction()
 	p.position = pos
 	p.rotation.y = rot
 	p.level = lv
 	placed_root.add_child(p)
+	p._refresh()
 	request_bake()
 	return p
 
@@ -430,6 +436,8 @@ func _spawn_day_things() -> void:
 	for c in parcel_root.get_children():
 		c.queue_free()
 	var i := 0
+	if Game.deliveries.size() > 0 and Game.day > 1:
+		Game.notify("Le livreur", "%d colis déposé%s devant le hangar. J'ai sonné, personne. Bonne journée !" % [Game.deliveries.size(), "s" if Game.deliveries.size() > 1 else ""])
 	for id in Game.deliveries:
 		var pc := Parcel.create(id)
 		pc.position = Vector3(DOOR_X + ((i % 3) - 1) * 1.3, 0, HALF_Z + 1.7 + (i / 3) * 1.5)
@@ -452,6 +460,19 @@ func _spawn_day_things() -> void:
 
 func _on_unpacked(item_id: String, _at: Vector3, pc: Parcel) -> void:
 	Game.deliveries.erase(item_id)
+	var it := Catalog.item(item_id)
+	if it.get("kind", "") == "boisson":
+		if it.has("drink"):
+			player.carry = {"kind": "fut", "drink": it.drink, "full": true}
+			Game.toast.emit("Fût de %s sur l'épaule : va le brancher sous le comptoir." % it.drink, UiTheme.CREAM)
+		else:
+			Game.glasses_total += int(it.get("glasses", 6))
+			Game.glasses_clean += int(it.get("glasses", 6))
+			var bar := Bar.of(self)
+			if bar:
+				bar.refresh()
+			Game.toast.emit("+%d verres propres sur le tapis du bar." % int(it.get("glasses", 6)), UiTheme.GOOD)
+		return
 	Game.stock.append(item_id)
 	if Game.tutorial_step == 0:
 		Game.tutorial_step = 1
@@ -596,10 +617,370 @@ func _check_end_of_night() -> void:
 
 ## Called by the summary screen: books are closed and a new afternoon starts.
 func next_day() -> void:
+	Game.tonight.metrics = night_metrics()
 	Game.end_night()
+	var grew := false
+	for cz in get_tree().get_nodes_in_group("clutter"):
+		if Game.zones_cleared.has(cz.zid):
+			cz.clear(false)
+			grew = true
+	if grew or _built_ceiling != Game.ceiling:
+		rebuild_zone_walls()
+		request_bake()
 	_spawn_day_things()
 	_refresh_sign()
 	save_game()
+
+
+# ---------------------------------------------------------------- the room's walls
+
+## Every wall facing the bar room is lined with a covering the player picks wall by wall:
+## the hangar's own walls (a lining just inside them) and the partitions in front of the
+## corners not cleared yet. Walls are cut in 50 cm cells, a straight run is "a wall".
+
+## Room walls go up to the false ceiling.
+static func wall_h() -> float:
+	return float(Catalog.CEILINGS[clampi(Game.ceiling, 0, Catalog.CEILINGS.size() - 1)].h)
+const CELL := 0.5
+const SOUTH_WINDOWS := [-14.0, 1.0, 8.0, 14.0]
+const DIRS := [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)]
+
+## [{keys, a, b, n, length, zone, outer}]
+var wall_runs: Array = []
+var _beauty := 0.0
+var _beauty_t := -1.0
+
+
+## A zone's rect pushed out to the hangar walls when it nearly touches them.
+static func zone_area(r: Rect2) -> Rect2:
+	var x0 := -HALF_X if r.position.x + HALF_X < 1.5 else r.position.x
+	var z0 := -HALF_Z if r.position.y + HALF_Z < 1.5 else r.position.y
+	var x1 := HALF_X if HALF_X - r.end.x < 1.5 else r.end.x
+	var z1 := HALF_Z if HALF_Z - r.end.y < 1.5 else r.end.y
+	return Rect2(x0, z0, x1 - x0, z1 - z0)
+
+
+func closed_zones() -> Array:
+	return Catalog.ZONES.filter(func(z: Dictionary) -> bool: return not Game.zones_cleared.has(z.id))
+
+
+func _open_grid(closed: Array) -> Dictionary:
+	var nx := int(HALF_X / CELL)
+	var nz := int(HALF_Z / CELL)
+	var areas := closed.map(func(z: Dictionary) -> Rect2: return zone_area(z.rect))
+	var open := {}
+	for ix in range(-nx, nx):
+		for iz in range(-nz, nz):
+			var p := Vector2((ix + 0.5) * CELL, (iz + 0.5) * CELL)
+			var ok := true
+			for ar: Rect2 in areas:
+				if ar.has_point(p):
+					ok = false
+					break
+			if ok:
+				open[Vector2i(ix, iz)] = true
+	return open
+
+
+var _built_ceiling := -1
+
+
+func rebuild_zone_walls() -> void:
+	_built_ceiling = Game.ceiling
+	for c in zone_walls.get_children():
+		zone_walls.remove_child(c)
+		c.queue_free()
+	wall_runs = []
+	_beauty_t = -1.0
+	var closed := closed_zones()
+	var open := _open_grid(closed)
+	var lines := {}
+	for cell: Vector2i in open:
+		for d in 4:
+			var nb: Vector2i = cell + DIRS[d]
+			if open.has(nb):
+				continue
+			var line := cell.y if d < 2 else cell.x
+			var pos := cell.x if d < 2 else cell.y
+			if d == 1 and nb.y >= int(HALF_Z / CELL):
+				var x := (cell.x + 0.5) * CELL
+				if absf(x - DOOR_X) < DOOR_W * 0.5 + 0.2:
+					continue
+			var k := "%d:%d" % [d, line]
+			if not lines.has(k):
+				lines[k] = []
+			lines[k].append(pos)
+	_build_ceiling(open)
+	for k: String in lines:
+		var parts := k.split(":")
+		var d := int(parts[0])
+		var line := int(parts[1])
+		var ps: Array = lines[k]
+		ps.sort()
+		var start: int = ps[0]
+		for i in ps.size():
+			var last := i == ps.size() - 1
+			# A wall ends where it stops, and where the corner behind it changes.
+			if last or ps[i + 1] != ps[i] + 1 or _behind(d, line, ps[i + 1], closed) != _behind(d, line, ps[i], closed):
+				_build_run(d, line, start, ps[i], closed)
+				if not last:
+					start = ps[i + 1]
+
+
+## What lies behind a wall cell: a zone id, or "" for the hangar's outer wall.
+func _behind(d: int, line: int, pos: int, closed: Array) -> String:
+	var cell := Vector2i(pos, line) if d < 2 else Vector2i(line, pos)
+	var nb: Vector2i = cell + DIRS[d]
+	var p := Vector2((nb.x + 0.5) * CELL, (nb.y + 0.5) * CELL)
+	for z in closed:
+		if zone_area(z.rect).has_point(p):
+			return z.id
+	return ""
+
+
+func _build_run(d: int, line: int, p0: int, p1: int, closed: Array) -> void:
+	var plane := float(line + (1 if d == 1 or d == 3 else 0)) * CELL
+	var n := Vector2(-DIRS[d].x, -DIRS[d].y)
+	var a: Vector2
+	var b: Vector2
+	if d < 2:
+		a = Vector2(p0 * CELL, plane)
+		b = Vector2((p1 + 1) * CELL, plane)
+	else:
+		a = Vector2(plane, p0 * CELL)
+		b = Vector2(plane, (p1 + 1) * CELL)
+	var beyond := (a + b) * 0.5 - n * 0.3
+	var outer := absf(beyond.x) >= HALF_X or absf(beyond.y) >= HALF_Z
+	var zone := {}
+	for z in closed:
+		if zone_area(z.rect).has_point(beyond):
+			zone = z
+	var keys := []
+	for p in range(p0, p1 + 1):
+		keys.append("%d:%d:%d" % [d, line, p])
+	var idx := wall_runs.size()
+	wall_runs.append({"keys": keys, "a": a, "b": b, "n": n, "length": a.distance_to(b), "zone": zone, "outer": outer})
+	var t := 0.1 if outer else 0.3
+	# Cells with the same covering (and window or not) share one box.
+	var seg_start := 0
+	for i in keys.size():
+		var fin: String = Game.wall_finish.get(keys[i], "decrepi")
+		var win := _is_window_cell(d, outer, p0 + i)
+		var last := i == keys.size() - 1
+		var next_fin: String = "" if last else Game.wall_finish.get(keys[i + 1], "decrepi")
+		var next_win := false if last else _is_window_cell(d, outer, p0 + i + 1)
+		if last or next_fin != fin or next_win != win:
+			var sa := a.lerp(b, float(seg_start) / keys.size())
+			var sb := a.lerp(b, float(i + 1) / keys.size())
+			_wall_piece(sa, sb, n, t, outer, fin, win, idx)
+			seg_start = i + 1
+	# Skirting board along the whole wall, cap on partitions.
+	var mid := (a + b) * 0.5 + (n * t * 0.5 if outer else -n * t * 0.5)
+	var length := a.distance_to(b)
+	var along_x := d < 2
+	var sk := Vector3(length, 0.14, t + 0.04) if along_x else Vector3(t + 0.04, 0.14, length)
+	Geo.box(zone_walls, sk, Vector3(mid.x, 0.07, mid.y), Geo.surf("bois"))
+	if not outer:
+		var cap := Vector3(length + 0.08, 0.12, t + 0.08) if along_x else Vector3(t + 0.08, 0.12, length + 0.08)
+		Geo.box(zone_walls, cap, Vector3(mid.x, wall_h() + 0.06, mid.y), Geo.std(Color(0.55, 0.5, 0.48), 0.8))
+	if not zone.is_empty() and length >= 5.0:
+		_poster(a, b, n, zone)
+
+
+## The false ceiling over the open room: tile strips merged into rectangles, recessed
+## light panels on a 4 m grid.
+func _build_ceiling(open: Dictionary) -> void:
+	var h := wall_h()
+	var mat := Geo.surf_from("plafond", {"pattern": 5, "a": Color(0.82, 0.8, 0.74), "b": Color(0.78, 0.76, 0.7), "j": Color(0.55, 0.54, 0.52), "cell": Vector2(0.6, 0.6), "joint": 0.012, "vary": 0.02, "rough": 0.9, "ao": 0.0})
+	var rows := {}
+	for cell: Vector2i in open:
+		if not rows.has(cell.y):
+			rows[cell.y] = []
+		rows[cell.y].append(cell.x)
+	var strips := {}
+	for iz in rows:
+		var xs: Array = rows[iz]
+		xs.sort()
+		var start: int = xs[0]
+		for i in xs.size():
+			if i == xs.size() - 1 or xs[i + 1] != xs[i] + 1:
+				var k := "%d:%d" % [start, xs[i]]
+				if not strips.has(k):
+					strips[k] = []
+				strips[k].append(iz)
+				if i < xs.size() - 1:
+					start = xs[i + 1]
+	for k: String in strips:
+		var xr := k.split(":")
+		var x0 := int(xr[0])
+		var x1 := int(xr[1]) + 1
+		var zs: Array = strips[k]
+		zs.sort()
+		var zstart: int = zs[0]
+		for i in zs.size():
+			if i == zs.size() - 1 or zs[i + 1] != zs[i] + 1:
+				var z1: int = zs[i] + 1
+				var size := Vector3((x1 - x0) * CELL, 0.08, (z1 - zstart) * CELL)
+				var ceil_box := Geo.box(zone_walls, size, Vector3((x0 + x1) * 0.5 * CELL, h + 0.04, (zstart + z1) * 0.5 * CELL), mat)
+				ceil_box.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+				if i < zs.size() - 1:
+					zstart = zs[i + 1]
+	var panel := Geo.std(Color(1.0, 0.97, 0.9), 0.3, 0.0, Color(1.0, 0.92, 0.78), 1.0)
+	var x := -HALF_X + 2.0
+	while x < HALF_X:
+		var z := -HALF_Z + 2.0
+		while z < HALF_Z:
+			if open.has(Vector2i(int(floor(x / CELL)), int(floor(z / CELL)))):
+				var lp := Geo.box(zone_walls, Vector3(0.6, 0.03, 0.6), Vector3(x, h - 0.015, z), panel)
+				lp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				var o := OmniLight3D.new()
+				o.position = Vector3(x, h - 0.25, z)
+				o.light_color = Color(1.0, 0.88, 0.72)
+				o.light_energy = 0.55
+				o.omni_range = 5.5 + h * 0.4
+				o.shadow_enabled = false
+				zone_walls.add_child(o)
+			z += 4.0
+		x += 4.0
+
+
+func _is_window_cell(d: int, outer: bool, p: int) -> bool:
+	if not outer or d != 1:
+		return false
+	var x := (p + 0.5) * CELL
+	for wx in SOUTH_WINDOWS:
+		if absf(x - wx) < 1.5:
+			return true
+	return false
+
+
+func _wall_piece(a: Vector2, b: Vector2, n: Vector2, t: float, outer: bool, fin: String, win: bool, run: int) -> void:
+	var mid := (a + b) * 0.5 + (n * t * 0.5 if outer else -n * t * 0.5)
+	var length := a.distance_to(b)
+	var along_x := absf(b.x - a.x) > absf(b.y - a.y)
+	var mat := Geo.surf_from("w_" + fin, Catalog.WALLPAPERS[fin].surf)
+	var spans := [[0.0, wall_h()]] if not win else [[0.0, 0.9], [2.7, wall_h()]]
+	for sp in spans:
+		var h: float = sp[1] - sp[0]
+		var size := Vector3(length, h, t) if along_x else Vector3(t, h, length)
+		var mi := Geo.box(zone_walls, size, Vector3(mid.x, sp[0] + h * 0.5, mid.y), mat, true)
+		var body := mi.get_child(0)
+		body.set_meta("wall_run", run)
+
+
+## Lit poster on a partition: what's behind, and how to get it.
+func _poster(a: Vector2, b: Vector2, n: Vector2, z: Dictionary) -> void:
+	var length := a.distance_to(b)
+	var best := 0.5
+	var best_d := -INF
+	var margin := 2.4 / length
+	for k in 17:
+		var t_try := lerpf(margin, 1.0 - margin, k / 16.0)
+		var p: Vector2 = a.lerp(b, t_try)
+		var dd := 99.0 - absf(t_try - 0.5)
+		for it in placed_root.get_children():
+			if it is Placeable:
+				dd = minf(dd, Vector2(it.global_position.x, it.global_position.z).distance_to(p) - maxf(it.size.x, it.size.y) * 0.5)
+		if dd > best_d:
+			best_d = dd
+			best = t_try
+	var at: Vector2 = a.lerp(b, best)
+	var poster := Node3D.new()
+	poster.position = Vector3(at.x + n.x * 0.02, minf(0.0, wall_h() - 3.75), at.y + n.y * 0.02)
+	poster.rotation.y = atan2(n.x, n.y)
+	zone_walls.add_child(poster)
+	var planned: bool = Game.works.has(z.id)
+	Geo.box(poster, Vector3(4.0, 2.1, 0.04), Vector3(0, 2.3, 0.02), Geo.std(Color(0.97, 0.95, 0.88) if not planned else Color(1.0, 0.85, 0.4)))
+	Geo.box(poster, Vector3(4.0, 0.46, 0.05), Vector3(0, 3.12, 0.03), Geo.std(Color(0.9, 0.3, 0.2)))
+	var head := Geo.label(poster, "CHANTIER CETTE NUIT" if planned else "AGRANDISSEMENT POSSIBLE", Vector3(0, 3.12, 0.07), 40, Color.WHITE, 0.0, 0)
+	head.pixel_size = 0.005
+	var title := Geo.label(poster, str(z.name), Vector3(0, 2.6, 0.06), 56, Color(0.15, 0.12, 0.1), 0.0, 0)
+	title.pixel_size = 0.0045
+	var sub := Geo.label(poster, "%d m²  ·  %s" % [int(z.rect.get_area()), Game.fmt(int(z.cost))], Vector3(0, 2.12, 0.06), 48, Color(0.6, 0.3, 0.05), 0.0, 0)
+	sub.pixel_size = 0.0045
+	var how := Geo.label(poster, "Appli « Les Gros Bras » sur ton téléphone", Vector3(0, 1.62, 0.06), 40, Color(0.2, 0.35, 0.7), 0.0, 0)
+	how.pixel_size = 0.0036
+	var lamp := Props.kenney("furniture/lampWall", 2.4)
+	lamp.position = Vector3(0, 3.55, 0.05)
+	poster.add_child(lamp)
+	var light := OmniLight3D.new()
+	light.position = Vector3(0, 3.4, 0.7)
+	light.light_color = Color(1.0, 0.85, 0.65)
+	light.light_energy = 1.4
+	light.omni_range = 4.5
+	poster.add_child(light)
+
+
+## Covers a whole wall with a wallpaper. Returns false when there is nothing to do or no money.
+func paint_run(run: int, fin: String) -> bool:
+	if run < 0 or run >= wall_runs.size():
+		return false
+	var r: Dictionary = wall_runs[run]
+	var cost := paint_cost(run, fin)
+	if cost <= 0 and r.keys.all(func(k: String) -> bool: return Game.wall_finish.get(k, "decrepi") == fin):
+		return false
+	if cost > 0 and not Game.spend(cost, "Déco · %s" % Catalog.WALLPAPERS[fin].name):
+		return false
+	for k in r.keys:
+		Game.wall_finish[k] = fin
+	Sfx.play("brush", 1.0)
+	Sfx.arpeggio([0, 4, 7], 0.05)
+	rebuild_zone_walls()
+	return true
+
+
+func paint_cost(run: int, fin: String) -> int:
+	var r: Dictionary = wall_runs[run]
+	var todo: int = r.keys.filter(func(k: String) -> bool: return Game.wall_finish.get(k, "decrepi") != fin).size()
+	return int(ceil(todo * CELL * float(Catalog.WALLPAPERS[fin].price)))
+
+
+## How nice the room is, about -2 (bare hangar) to +5: walls, floor and decoration.
+func beauty() -> float:
+	var now := Time.get_ticks_msec() / 1000.0
+	if _beauty_t >= 0.0 and now - _beauty_t < 2.0:
+		return _beauty
+	_beauty_t = now
+	var wsum := 0.0
+	var wn := 0
+	for r in wall_runs:
+		for k in r.keys:
+			wsum += float(Catalog.WALLPAPERS[Game.wall_finish.get(k, "decrepi")].appeal)
+			wn += 1
+	var walls := wsum / maxf(1.0, wn)
+	var open := _open_grid(closed_zones())
+	var fsum := 0.0
+	var fn := 0
+	for c: Vector2i in open:
+		if c.x % 2 != 0 or c.y % 2 != 0:
+			continue
+		var key := Structure.key(0, int(floor(c.x * CELL)), int(floor(c.y * CELL)))
+		var kind: String = structure.floors.get(key, "")
+		fsum += float(Catalog.STRUCT[kind].get("appeal", 1)) if kind != "" else -1.0
+		fn += 1
+	var floors := fsum / maxf(1.0, fn)
+	var deco := 0.0
+	for p in placed_root.get_children():
+		if p is Placeable and p.data.get("kind", "") == "deco":
+			deco += float(p.data.get("ambiance", 1.0))
+	var area := open.size() * CELL * CELL
+	var deco_score := clampf(deco / maxf(area / 25.0, 1.0) * 2.0, 0.0, 5.0)
+	var ceil_score := float(Catalog.CEILINGS[Game.ceiling].appeal)
+	_beauty = walls * 0.3 + floors * 0.3 + deco_score * 0.22 + ceil_score * 0.18
+	return _beauty
+
+
+## Figures for the evening reviews.
+func night_metrics() -> Dictionary:
+	var mess := 0
+	for m in mess_root.get_children():
+		if m.is_in_group("mess") or m.is_in_group("dirty_glass"):
+			mess += 1
+	var kinds := {}
+	for p in attractions():
+		if p.id != "comptoir":
+			kinds[p.id] = true
+	return {"beauty": beauty(), "mess": mess, "fun": kinds.size() + (1 if has_item("comptoir") else 0)}
 
 
 # ---------------------------------------------------------------- queries used by people
@@ -617,14 +998,34 @@ func exit_point() -> Vector3:
 	return Vector3(DOOR_X + side * 14.0, 0, HALF_Z + 3.0)
 
 
+## True behind a counter (the bartender's side), where clients never go.
+func is_behind_bar(pos: Vector3) -> bool:
+	for p in placed_root.get_children():
+		if p is Placeable and p.id == "comptoir":
+			var l: Vector3 = p.to_local(pos)
+			if l.z < 0.0 and l.z > -1.6 and absf(l.x) < p.size.x * 0.5 + 0.6:
+				return true
+	return false
+
+
+## Closest walkable point to `p` that is not behind the bar.
+func client_point(p: Vector3) -> Vector3:
+	var map := get_world_3d().navigation_map
+	var q := NavigationServer3D.map_get_closest_point(map, p)
+	var tries := 0
+	while is_behind_bar(q) and tries < 8:
+		q = NavigationServer3D.map_get_closest_point(map, p + Vector3(_rng.randf_range(-3, 3), 0, _rng.randf_range(1.5, 4.0)))
+		tries += 1
+	return q
+
+
 func wander_point(from: Vector3) -> Vector3:
 	var decos := placed_root.get_children().filter(func(p: Node) -> bool: return p is Placeable and p.data.kind == "deco" and p.global_position.distance_to(from) < 12.0)
 	var base := from
 	if decos.size() > 0 and _rng.randf() < 0.7:
 		base = decos[_rng.randi() % decos.size()].global_position
 	var p := base + Vector3(_rng.randf_range(-2.5, 2.5), 0, _rng.randf_range(-2.5, 2.5))
-	var map := get_world_3d().navigation_map
-	return NavigationServer3D.map_get_closest_point(map, p)
+	return client_point(p)
 
 
 func attractions() -> Array:
@@ -633,6 +1034,29 @@ func attractions() -> Array:
 		if p is Placeable and p.is_attraction() and not p.is_queued_for_deletion() and p.is_in_group("placeable"):
 			out.append(p)
 	return out
+
+
+## Sells a placed item back on Le Bon Coup (worth less when worn).
+func resale_value(p: Placeable) -> int:
+	var price := int(p.data.get("price", 0))
+	return maxi(0, int(round(price * 0.45 * (1.0 - p.wear / 140.0) / 5.0)) * 5)
+
+
+func sell_item(p: Placeable) -> int:
+	var v := resale_value(p)
+	if v <= 0 or not is_instance_valid(p):
+		return 0
+	if p.cash > 0:
+		Game.add_money(p.cash, "Caisse · %s" % p.data.name)
+	for u in p.slot_users:
+		if u != null and is_instance_valid(u) and u.has_method("target_release"):
+			u.target_release()
+			u.state = "choose"
+	Game.add_money(v, "Vente · %s" % p.data.name)
+	p.remove_from_group("placeable")
+	p.queue_free()
+	request_bake()
+	return v
 
 
 func has_item(id: String) -> bool:
@@ -662,8 +1086,9 @@ func mood_at(pos: Vector3) -> float:
 		if n is Npc and n.ko and not n.thrown and n.hold_pos().distance_to(pos) < 6.0:
 			m -= 2.0
 	var cell := Structure.key(0, int(floor(pos.x)), int(floor(pos.z)))
-	if structure.floors.has(cell):
-		m += 0.6
+	var kind: String = structure.floors.get(cell, "")
+	m += float(Catalog.STRUCT[kind].get("appeal", 1)) * 0.3 if kind != "" else -0.3
+	m += beauty() * 0.4
 	return clampf(m, -5.0, 6.0)
 
 

@@ -4,7 +4,8 @@ shader_type spatial;
 // tiles, planks and sheet metal in flat colours, with soft bevels at the joints.
 // Patterns follow the world, so they line up across separate boxes.
 
-uniform int pattern = 0; // 0 flat, 1 bricks, 2 checker tiles, 3 planks, 4 corrugated, 5 slabs
+uniform int pattern = 0; // 0 flat, 1 bricks, 2 checker tiles, 3 planks, 4 corrugated, 5 slabs,
+                         // 6 stripes, 7 flower wallpaper, 8 stained (damp, dirty) render
 uniform vec3 col_a : source_color = vec3(0.8);
 uniform vec3 col_b : source_color = vec3(0.6);
 uniform vec3 col_j : source_color = vec3(0.4);
@@ -29,6 +30,13 @@ float hash(vec2 p) {
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wnrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
+
+float vnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 
 // Distance (m) to the nearest joint of a running-bond grid, and the cell id.
@@ -72,6 +80,38 @@ void fragment() {
 		vec3 base = mix(col_a, col_b, chk) * (1.0 + vary * (hash(id) - 0.5) * 2.0);
 		col = mix(col_j, base, smoothstep(joint, joint + 0.004, e));
 		h = smoothstep(joint, joint + 0.02, e) * 0.01;
+	} else if (pattern == 6) {
+		// Wallpaper stripes: alternating bands with a thin line between them.
+		float x = uv.x / cell.x;
+		float band = mod(floor(x), 2.0);
+		float e = min(fract(x), 1.0 - fract(x)) * cell.x;
+		col = mix(col_a, col_b, band);
+		col = mix(col_j, col, smoothstep(joint, joint + 0.004, e));
+	} else if (pattern == 7) {
+		// Flower wallpaper: little four-petal flowers on a half-drop grid.
+		vec2 c = cell;
+		float row = floor(uv.y / c.y);
+		vec2 p = vec2(uv.x / c.x + 0.5 * mod(row, 2.0), uv.y / c.y);
+		vec2 f = (fract(p) - 0.5) * c;
+		float r = min(c.x, c.y);
+		float petals = 1.0;
+		for (int k = 0; k < 4; k++) {
+			float a = float(k) * 1.5708 + 0.785;
+			petals = min(petals, length(f - vec2(cos(a), sin(a)) * r * 0.16) - r * 0.13);
+		}
+		col = col_a;
+		col = mix(col_b, col, smoothstep(-0.003, 0.003, petals));
+		col = mix(col_j, col, smoothstep(r * 0.07, r * 0.07 + 0.006, length(f)));
+	} else if (pattern == 8) {
+		// Tired surface: damp blotches, grime near the floor, a few scuffs.
+		float n = vnoise(uv * 0.45) * 0.6 + vnoise(uv * 1.7) * 0.3 + vnoise(uv * 6.0) * 0.1;
+		col = mix(col_a, col_b, smoothstep(0.45, 0.75, n));
+		if (!flat_face) {
+			col = mix(col_j, col, smoothstep(0.0, 0.9 + vnoise(vec2(uv.x * 0.8, 3.0)) * 0.7, wpos.y));
+		} else {
+			col = mix(col, col_j, smoothstep(0.62, 0.8, vnoise(uv * 0.9 + 7.0)) * 0.6);
+		}
+		h = n * 0.01;
 	} else if (pattern == 4) {
 		float w = flat_face ? uv.x : uv.x;
 		float s = sin(w * 6.2831853 / cell.x);

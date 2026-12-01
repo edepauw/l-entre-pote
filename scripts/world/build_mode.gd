@@ -7,11 +7,11 @@ extends Node3D
 signal changed
 
 const TOOLS := [
-	["Carrelage", "floor:sol_carrelage"], ["Parquet", "floor:sol_parquet"], ["Moquette", "floor:sol_moquette"], ["Béton ciré", "floor:sol_beton"],
+	["Sols", "floor"], ["Papier peint", "paint"],
 	["Mur briques", "wall:mur"], ["Cloison", "wall:mur_blanc"], ["Muret", "wall:muret"], ["Plancher d'étage", "deck"], ["Escalier", "stairs"],
 	["Déplacer", "move"], ["Démolir", "erase"],
 ]
-const TOOL_KEYS := [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0, KEY_X]
+const TOOL_KEYS := [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_X]
 const MAX_AIM := 14.0
 
 const SELL_RATIO := 0.5
@@ -19,6 +19,11 @@ const SELL_RATIO := 0.5
 var world: World
 var mode := "off"
 var tool := "floor:sol_carrelage"
+## Last floor and wallpaper picked in the swatches.
+var floor_kind := "sol_carrelage"
+var paint_kind := "creme"
+var hover_run := -1
+var _hover_box: MeshInstance3D
 var view_level := 0
 var info := ""
 var info_ok := true
@@ -53,6 +58,12 @@ func _ready() -> void:
 	_preview.multimesh = mm
 	_preview.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_preview)
+	_hover_box = MeshInstance3D.new()
+	_hover_box.mesh = BoxMesh.new()
+	_hover_box.material_override = _ok_mat
+	_hover_box.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_hover_box.visible = false
+	add_child(_hover_box)
 
 
 func _overlay(c: Color) -> StandardMaterial3D:
@@ -85,12 +96,22 @@ func close() -> void:
 	mode = "off"
 	_dragging = false
 	_preview.multimesh.instance_count = 0
+	_hover_box.visible = false
 	info = ""
 	changed.emit()
 
 
 func set_tool(t: String) -> void:
 	cancel_place()
+	if t == "floor":
+		t = "floor:" + floor_kind
+	elif t == "paint":
+		t = "paint:" + paint_kind
+	elif t.begins_with("floor:"):
+		floor_kind = t.substr(6)
+	elif t.begins_with("paint:"):
+		paint_kind = t.substr(6)
+	_hover_box.visible = false
 	tool = t
 	_dragging = false
 	changed.emit()
@@ -307,6 +328,11 @@ func _process(_delta: float) -> void:
 		info = ("%s — clic gauche : poser · molette : tourner · Maj : aligner · clic droit : annuler" % Catalog.item(placing).name) if ghost_ok else err
 		info_ok = ghost_ok
 		return
+	if tool.begins_with("paint:"):
+		_preview.multimesh.instance_count = 0
+		_update_paint()
+		return
+	_hover_box.visible = false
 	_update_preview()
 
 
@@ -365,6 +391,8 @@ func _tool_plan(a: Vector3, b: Vector3) -> Dictionary:
 					cost += int(Catalog.STRUCT[sid].price)
 		"deck":
 			var dl := lv + 1
+			if World.wall_h() < 6.9:
+				return {"items": [], "cost": 0, "err": "Plafond trop bas pour un étage : fais-le rehausser en double hauteur (appli Les Gros Bras)"}
 			if dl > 2:
 				return {"items": [], "cost": 0, "err": "Pas plus de deux étages : le toit est juste au-dessus"}
 			for c in _cells_rect(a, b):
@@ -390,6 +418,8 @@ func _tool_plan(a: Vector3, b: Vector3) -> Dictionary:
 				if ok:
 					cost += int(Catalog.STRUCT[sid].price)
 		"stairs":
+			if World.wall_h() < 6.9:
+				return {"items": [], "cost": 0, "err": "Plafond trop bas pour un escalier : il faut la double hauteur (appli Les Gros Bras)"}
 			var c0 := Vector2i(int(floor(b.x)), int(floor(b.z)))
 			var cells := st.stair_cells(lv, c0.x, c0.y, _stair_rot)
 			var all_ok := lv < 2
@@ -484,9 +514,54 @@ func _update_preview() -> void:
 		info_ok = true
 
 
+## Wallpaper tool: the wall under the crosshair lights up with its price.
+func _update_paint() -> void:
+	var fin := tool.substr(6)
+	var wp: Dictionary = Catalog.WALLPAPERS[fin]
+	hover_run = -1
+	var cam := get_viewport().get_camera_3d()
+	var mp := aim_screen()
+	var q := PhysicsRayQueryParameters3D.create(cam.project_ray_origin(mp), cam.project_ray_origin(mp) + cam.project_ray_normal(mp) * 40.0, Geo.LAYER_WORLD)
+	q.exclude = [world.player.get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if hit and hit.collider and hit.collider.has_meta("wall_run"):
+		hover_run = hit.collider.get_meta("wall_run")
+	if hover_run < 0 or hover_run >= world.wall_runs.size():
+		_hover_box.visible = false
+		info = "%s (%s / m, ambiance %+d) — vise un mur de la salle" % [wp.name, Game.fmt(int(wp.price)), int(wp.appeal)]
+		info_ok = true
+		return
+	var r: Dictionary = world.wall_runs[hover_run]
+	var a: Vector2 = r.a
+	var b: Vector2 = r.b
+	var n: Vector2 = r.n
+	var mid := (a + b) * 0.5 + n * 0.06
+	var along_x := absf(b.x - a.x) > absf(b.y - a.y)
+	_hover_box.scale = Vector3(r.length, World.wall_h(), 0.04) if along_x else Vector3(0.04, World.wall_h(), r.length)
+	_hover_box.position = Vector3(mid.x, World.wall_h() * 0.5, mid.y)
+	_hover_box.visible = true
+	var cost := world.paint_cost(hover_run, fin)
+	if cost <= 0:
+		info = "Ce mur est déjà en %s" % wp.name
+		info_ok = false
+		_hover_box.material_override = _bad_mat
+		return
+	info_ok = Game.money >= cost
+	_hover_box.material_override = _ok_mat if info_ok else _bad_mat
+	info = "%s — mur de %.0f m — %s — ambiance %+d · clic gauche" % [wp.name, r.length, Game.fmt(cost), int(wp.appeal)]
+	if not info_ok:
+		info = "%s — mur de %.0f m — il te manque %s" % [wp.name, r.length, Game.fmt(cost - Game.money)]
+
+
 func _apply_tool(a: Vector3, b: Vector3) -> void:
 	var st := world.structure
 	var parts := tool.split(":")
+	if parts[0] == "paint":
+		if hover_run >= 0 and world.paint_run(hover_run, parts[1]):
+			changed.emit()
+		else:
+			Sfx.play("deny")
+		return
 	if parts[0] == "erase":
 		_erase(a, b)
 		return
@@ -499,7 +574,7 @@ func _apply_tool(a: Vector3, b: Vector3) -> void:
 	if plan.cost <= 0:
 		Sfx.play("deny")
 		return
-	if not Game.spend(plan.cost):
+	if not Game.spend(plan.cost, "Travaux"):
 		return
 	for it in plan.items:
 		if not it[2]:
@@ -548,10 +623,10 @@ func _erase(a: Vector3, b: Vector3) -> void:
 				return
 			refund = p.data.price * SELL_RATIO
 			if p.cash > 0:
-				Game.add_money(p.cash)
+				Game.add_money(p.cash, "Caisse récupérée")
 			p.remove_from_group("placeable")
 			p.queue_free()
-			Game.add_money(int(refund))
+			Game.add_money(int(refund), "Revente")
 			Game.toast.emit("Revendu : %s (+%s)" % [p.data.name, Game.fmt(int(refund))], UiTheme.GOOD)
 			world.request_bake()
 			Sfx.play("cash")
@@ -589,7 +664,7 @@ func _finish_erase(refund: float) -> void:
 	if refund <= 0.0:
 		Sfx.play("deny")
 		return
-	Game.add_money(int(refund))
+	Game.add_money(int(refund), "Revente")
 	world.structure.rebuild()
 	world.request_bake()
 	world.set_view_level(world.view_level)

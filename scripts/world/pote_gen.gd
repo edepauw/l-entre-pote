@@ -139,6 +139,10 @@ static func build(model: String) -> Node3D:
 	var s := spec(model)
 	var inst := kit().instantiate() as Node3D
 	var keep := part_names(s)
+	# Second mouth, hidden, for PoteLife to flap while talking.
+	var alt_mouth := "mouth__%s__h%d" % ["plat" if str(s.get("mouth", "")) == "oh" else "oh", int(s.get("head", 1))]
+	keep.append(alt_mouth)
+	inst.set_meta("alt_mouth", alt_mouth)
 	var colors: Dictionary = s.get("colors", {})
 	for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
 		if not (String(mi.name) in keep):
@@ -150,4 +154,6 @@ static func build(model: String) -> Node3D:
 			var slot_name := src.resource_name if src else ""
 			if colors.has(slot_name):
 				mi.set_surface_override_material(i, material(slot_name, colors[slot_name]))
+		if String(mi.name) == alt_mouth:
+			mi.visible = false
 	return inst

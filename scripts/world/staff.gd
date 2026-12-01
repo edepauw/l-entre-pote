@@ -3,7 +3,7 @@ extends Npc
 
 ## An employee: looks for jobs matching its role and does them with the same hold gesture.
 
-const JOBS := {"caisse": ["cash"], "menage": ["clean"], "maintenance": ["repair"], "securite": ["trouble", "wake"]}
+const JOBS := {"caisse": ["serve", "cash"], "menage": ["clean", "glass"], "maintenance": ["repair"], "securite": ["trouble", "wake"]}
 
 var job_target: Node3D
 var job: Dictionary = {}

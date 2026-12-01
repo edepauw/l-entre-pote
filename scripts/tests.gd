@@ -15,7 +15,7 @@ static func run(main: Node, which: String) -> void:
 		if a.begins_with("--out="):
 			_out = a.substr(6)
 	Game.delete_save()
-	var list := [which] if which != "all" else ["start", "ragdoll", "trouble", "build", "staff", "night", "phone"]
+	var list := [which] if which != "all" else ["start", "futs", "travaux", "deco", "marche", "plafond", "machines", "jeux", "ragdoll", "trouble", "build", "staff", "night", "phone"]
 	for t in list:
 		print("== %s" % t)
 		match t:
@@ -32,6 +32,14 @@ static func run(main: Node, which: String) -> void:
 			"gallery": await _gallery()
 			"vue": await _vue()
 			"potes": await _potes()
+			"futs": await _futs()
+			"travaux": await _travaux()
+			"deco": await _deco()
+			"apps": await _apps()
+			"marche": await _marche()
+			"plafond": await _plafond()
+			"machines": await _machines()
+			"jeux": await _jeux()
 		if _main.world:
 			_main.teardown()
 			await wait(0.3)
@@ -44,6 +52,90 @@ static func check(cond: bool, what: String) -> void:
 	if not cond:
 		_fails += 1
 	print(("OK   " if cond else "FAIL ") + what)
+
+
+## The whole bar service, through real aiming and [E]: pull the right lever, stop at the
+## line, slide the glass to the client, watch him drink, pick the empty glass up, wash it.
+static func _serve_pint(w: World, n: Npc) -> void:
+	var pl: Player = w.player
+	var bar := Bar.of(w)
+	check(bar != null, "le comptoir a sa tireuse")
+	if bar == null:
+		return
+	var pc2: Vector3 = n.global_position
+	eyes(w, Vector3(pc2.x, 0.1, -0.05), n.global_position + Vector3(0, 1.0, 0))
+	await wait(0.3)
+	check(pl.focus == n and pl.focus_action.get("job", "") == "hint", "sans verre tiré, le client dit ce qu'il veut (%s)" % pl.focus_action.get("text", "rien"))
+	var tap: BarPoint = null
+	for t in w.get_tree().get_nodes_in_group("bar_point"):
+		if t.kind == "tap" and t.bar == bar and Bar.drink_of(t.index) == n.order:
+			tap = t
+	var clean := Game.glasses_clean
+	var keg := bar.keg_left(n.order)
+	eyes(w, Vector3(tap.global_position.x, 0.1, tap.global_position.z - 0.75), tap.global_position)
+	await wait(0.3)
+	check(pl.focus == tap and pl.focus_action.get("job", "") == "pour", "le patron vise le levier (%s)" % pl.focus_action.get("text", "rien"))
+	Input.action_press("interact")
+	var frames := 0
+	while (bar.under[tap.index] == null or bar.under[tap.index].fill < 0.89) and frames < 900:
+		await _main.get_tree().physics_frame
+		frames += 1
+		if frames == 100:
+			await shot("tirage")
+	Input.action_release("interact")
+	await wait(0.3)
+	var g: Glass = bar.under[tap.index]
+	check(g != null and bar.quality(g) == "parfait", "bière tirée pile au trait (%.2f)" % (g.fill if g else -1.0))
+	check(Game.glasses_clean == clean - 1, "un verre propre pris sur le tapis")
+	check(bar.keg_left(n.order) < keg - 0.5, "le fût a baissé (%.1f -> %.1f)" % [keg, bar.keg_left(n.order)])
+	check(absf(bar._pull[tap.index]) < 0.05, "le levier est revenu")
+	eyes(w, Vector3(pc2.x, 0.1, -0.05), n.global_position + Vector3(0, 1.0, 0))
+	await wait(0.3)
+	check(pl.focus == n and pl.focus_action.get("job", "") == "give", "le patron sert le client (%s)" % pl.focus_action.get("text", "rien"))
+	Input.action_press("interact")
+	await wait(0.5)
+	Input.action_release("interact")
+	await wait(0.8)
+	check(n.state == "boire" and n._glass != null, "le client a son verre en main (%s)" % n.state)
+	await wait(3.0)
+	check(n.global_position.distance_to(pc2) > 1.0, "il part boire ailleurs (%.1f m)" % n.global_position.distance_to(pc2))
+	eyes(w, n.global_position + Vector3(1.4, 0.1, 1.4), n.global_position + Vector3(0, 1.2, 0))
+	await wait(0.5)
+	await shot("client_verre")
+	n.timer = 0.0
+	n._sips = 0.0
+	var dirty := []
+	for k in 16:
+		await wait(0.5)
+		dirty = w.get_tree().get_nodes_in_group("dirty_glass")
+		if dirty.size() > 0:
+			break
+	check(dirty.size() > 0, "il repose son verre vide")
+	if dirty.size() > 0:
+		var dg: Node3D = dirty[0]
+		# Stand next to it (pushed out of any furniture), then look at it again.
+		eyes(w, dg.global_position + Vector3(0.9, 0.1 - dg.global_position.y, 0.9), dg.global_position)
+		await wait(0.4)
+		w.player.look_at_point(dg.global_position)
+		await wait(0.2)
+		await shot("verre_sale")
+		check(pl.focus == dg, "le patron vise le verre sale (%s)" % pl.focus_action.get("text", "rien"))
+		Input.action_press("interact")
+		await wait(0.5)
+		Input.action_release("interact")
+		check(pl.carry.get("verres", 0) == 1, "verre ramassé")
+		var sink: BarPoint = null
+		for t in w.get_tree().get_nodes_in_group("bar_point"):
+			if t.kind == "plonge" and t.bar == bar:
+				sink = t
+		eyes(w, Vector3(sink.global_position.x, 0.1, sink.global_position.z - 0.7), sink.global_position)
+		await wait(0.3)
+		check(pl.focus == sink and pl.focus_action.get("job", "") == "wash", "la plonge (%s)" % pl.focus_action.get("text", "rien"))
+		var before := Game.glasses_clean
+		Input.action_press("interact")
+		await wait(1.3)
+		Input.action_release("interact")
+		check(Game.glasses_clean == before + 1 and pl.carry.is_empty(), "verre lavé et remis sur le tapis")
 
 
 static func wait(sec: float) -> void:
@@ -86,6 +178,512 @@ static func eyes(w: World, pos: Vector3, target: Vector3) -> void:
 	w.player.velocity = Vector3.ZERO
 	w.player.look_at_point(target)
 	w.player.camera.current = true
+
+
+## Kegs: an empty one is unplugged, thrown away, a new one delivered, carried and plugged.
+static func _futs() -> void:
+	var w := await _new_game()
+	var pl: Player = w.player
+	var bar := Bar.of(w)
+	var pts := {}
+	for t in w.get_tree().get_nodes_in_group("bar_point"):
+		if t.bar == bar:
+			pts["%s%d" % [t.kind, t.index]] = t
+	var bi: int = Catalog.DRINKS.blonde.tap
+	Game.kegs.blonde = 0.0
+	bar.refresh()
+	var tap: BarPoint = pts["tap%d" % bi]
+	eyes(w, Vector3(tap.global_position.x, 0.1, tap.global_position.z - 0.75), tap.global_position)
+	await wait(0.6)
+	eyes(w, Vector3(tap.global_position.x, 0.1, tap.global_position.z - 0.75), tap.global_position)
+	await wait(0.3)
+	check(pl.focus == tap and "vide" in pl.focus_action.get("text", ""), "fût vide : la tireuse le dit (%s)" % pl.focus_action.get("text", "rien"))
+	var slot: BarPoint = pts["keg%d" % bi]
+	eyes(w, Vector3(slot.global_position.x, 0.1, slot.global_position.z - 0.8), slot.global_position)
+	await wait(0.3)
+	await shot("futs_sous_comptoir")
+	check(pl.focus == slot and pl.focus_action.get("job", "") == "keg_out", "débrancher le fût vide (%s)" % pl.focus_action.get("text", "rien"))
+	Input.action_press("interact")
+	await wait(1.3)
+	Input.action_release("interact")
+	check(pl.carry_kind() == "fut" and not pl.carry.full and Game.kegs.blonde < 0.0, "fût vide sur l'épaule")
+	await wait(0.2)
+	await shot("futs_porte")
+	w.place_item("poubelle", Vector3(-6.0, 0, 1.6), 0.0, 0)
+	await wait(0.2)
+	var bin: Placeable = null
+	for p in w.placed_root.get_children():
+		if p is Placeable and p.id == "poubelle":
+			bin = p
+	eyes(w, bin.global_position + Vector3(0, 0.1, -1.4), bin.global_position + Vector3(0, 0.5, 0))
+	await wait(0.3)
+	check(pl.focus == bin and pl.focus_action.get("job", "") == "jeter", "jeter le fût vide (%s)" % pl.focus_action.get("text", "rien"))
+	Input.action_press("interact")
+	await wait(1.1)
+	Input.action_release("interact")
+	check(pl.carry.is_empty(), "fût jeté")
+	Game.deliveries.append("fut_blonde")
+	w._spawn_day_things()
+	await wait(0.3)
+	var pc: Parcel = null
+	for c in w.parcel_root.get_children():
+		if c is Parcel and c.item_id == "fut_blonde":
+			pc = c
+	eyes(w, pc.global_position + Vector3(0, 0.1, -1.5), pc.global_position + Vector3(0, 0.5, 0))
+	await wait(0.3)
+	await shot("futs_livraison")
+	check(pl.focus == pc, "le fût livré devant la porte (%s)" % pl.focus_action.get("text", "rien"))
+	Input.action_press("interact")
+	await wait(1.1)
+	Input.action_release("interact")
+	await wait(0.4)
+	check(pl.carry_kind() == "fut" and pl.carry.full and pl.carry.drink == "blonde", "fût neuf sur l'épaule")
+	eyes(w, Vector3(slot.global_position.x, 0.1, slot.global_position.z - 0.8), slot.global_position)
+	await wait(0.3)
+	check(pl.focus == slot and pl.focus_action.get("job", "") == "keg_in", "brancher le fût (%s)" % pl.focus_action.get("text", "rien"))
+	Input.action_press("interact")
+	await wait(1.7)
+	Input.action_release("interact")
+	check(pl.carry.is_empty() and absf(Game.kegs.blonde - Bar.KEG_SERVINGS) < 0.01, "fût branché, la blonde coule à nouveau")
+
+
+## The room has walls; a zone is bought on the phone, cleared overnight, its wall gone.
+static func _travaux() -> void:
+	var w := await _new_game()
+	var walls := w.zone_walls.get_child_count()
+	check(walls > 0, "des murs autour de la salle (%d pièces)" % walls)
+	eyes(w, Vector3(-11, 0.1, 5.5), Vector3(-11, 2.0, -2.0))
+	await wait(0.6)
+	await shot("murs_nord")
+	eyes(w, Vector3(-1, 0.1, 4), Vector3(6, 2.0, 4))
+	await wait(0.6)
+	await shot("murs_est")
+	var hit := _wall_between(w, Vector3(-15.5, 1.5, 0), Vector3(-15.5, 1.5, -5))
+	check(hit, "on ne passe pas vers le coin des palettes")
+	var ph: Phone = _main.hud.phone
+	ph.open()
+	await wait(0.7)
+	ph.open_app("travaux")
+	await wait(0.4)
+	await shot("phone_travaux")
+	var before := Game.money
+	ph._works("z_nord")
+	check(Game.works.has("z_nord") and Game.money == before - 300, "chantier commandé (%s)" % Game.fmt(Game.money))
+	await wait(0.3)
+	await shot("phone_travaux_prevu")
+	ph.close()
+	await wait(0.4)
+	w.next_day()
+	await wait(1.5)
+	check(Game.zones_cleared.has("z_nord") and Game.works.is_empty(), "zone déblayée pendant la nuit")
+	check(not _wall_between(w, Vector3(-15.5, 1.5, 0), Vector3(-15.5, 1.5, -5)), "la cloison a sauté")
+	check(Game.messages[0].from == "Les Gros Bras" or Game.messages.any(func(m: Dictionary) -> bool: return m.from == "Les Gros Bras" and "terminé" in m.text), "SMS de fin de chantier")
+	eyes(w, Vector3(-11, 0.1, 5.5), Vector3(-11, 2.0, -6.0))
+	await wait(0.6)
+	await shot("murs_apres")
+
+
+static func _wall_between(w: World, a: Vector3, b: Vector3) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(a, b, Geo.LAYER_WORLD)
+	var r := w.get_world_3d().direct_space_state.intersect_ray(q)
+	return not r.is_empty()
+
+
+## The room starts tired; wallpaper goes on wall by wall, floors cell by cell, and the
+## clients (and their reviews) notice, relative to the bar's rank.
+static func _deco() -> void:
+	var w := await _new_game()
+	var ugly := w.beauty()
+	check(ugly < 0.0, "la salle commence moche (beauté %.2f)" % ugly)
+	check(w.wall_runs.size() >= 4, "la salle a ses murs (%d)" % w.wall_runs.size())
+	eyes(w, Vector3(-9, 0.1, 9.5), Vector3(-14, 1.6, -2))
+	await wait(0.8)
+	await shot("deco_avant")
+	# Night with the ugly room at rank 1: lenient clients.
+	Game.tonight.clients = 10
+	Game.tonight.happy = 6
+	w.next_day()
+	await wait(0.6)
+	var lenient := float(Game.grades.get("deco", 0.0))
+	check(lenient >= 2.0, "au début, les clients sont indulgents sur la déco (%.1f étoiles)" % lenient)
+	check(Game.reviews.size() > 0 and Game.reviews[0].has("cat"), "des avis par thème (%s)" % (Game.reviews[0].get("cat", "?") if Game.reviews.size() > 0 else "aucun"))
+	# Wallpaper on the north wall, by aiming at it with the tool.
+	Game.money = 5000
+	w.builder.open()
+	w.builder.set_tool("paint")
+	w.builder.set_tool("paint:fleuri")
+	eyes(w, Vector3(-9, 0.1, 5.0), Vector3(-9, 1.8, -2))
+	await wait(0.5)
+	check(w.builder.hover_run >= 0, "le mur visé s'allume (%s)" % w.builder.info)
+	await shot("deco_visee")
+	var money := Game.money
+	var run := w.builder.hover_run
+	w.builder._apply_tool(Vector3.ZERO, Vector3.ZERO)
+	await wait(0.4)
+	var key: String = w.wall_runs[run].keys[0] if run < w.wall_runs.size() else ""
+	check(Game.money < money and Game.wall_finish.get(key, "") == "fleuri", "papier peint posé (%s)" % Game.fmt(money - Game.money))
+	# Everything else: lambris, a wooden floor, and the room becomes lovely.
+	for i in w.wall_runs.size():
+		w.paint_run(i, ["lambris", "fleuri", "vert"][i % 3])
+	for x in range(-18, 6):
+		for z in range(-2, 12):
+			w.structure.floors[Structure.key(0, x, z)] = "sol_parquet" if (x < -10) else "sol_damier"
+	w.structure.rebuild()
+	Game.ceiling = 2
+	w.rebuild_zone_walls()
+	w._beauty_t = -1.0
+	var nice := w.beauty()
+	check(nice > ugly + 2.0, "la salle est devenue belle (%.2f -> %.2f)" % [ugly, nice])
+	w.builder.set_tool("floor")
+	await wait(0.6)
+	await shot("deco_sols")
+	w.builder.close()
+	eyes(w, Vector3(-9, 0.1, 9.5), Vector3(-14, 1.6, -2))
+	await wait(0.8)
+	await shot("deco_apres")
+	# Same nice room, judged by a famous bar's clients: they expect more.
+	Game.tonight.clients = 10
+	w.next_day()
+	await wait(0.3)
+	var at_start := float(Game.grades.get("deco", 0.0))
+	Game.reputation = 3000.0
+	Game.level = Catalog.LEVELS.size() - 1
+	Game.tonight.clients = 10
+	w.next_day()
+	await wait(0.3)
+	var famous := float(Game.grades.get("deco", 0.0))
+	check(at_start > famous, "à haut rang les clients sont plus exigeants (%.1f -> %.1f)" % [at_start, famous])
+	# Clients stay longer in a nice room.
+	var c := Npc.new()
+	w.npc_root.add_child(c)
+	c.setup(w, "rnd:3", "Test", false)
+	c.global_position = Vector3(-8, 0.1, 6)
+	c.max_visits = 3
+	c._look_around()
+	check(c.max_visits > 3, "dans une belle salle, on reste plus longtemps (%d tournées)" % c.max_visits)
+	var ph: Phone = _main.hud.phone
+	ph.open()
+	await wait(0.7)
+	ph.open_app("avis")
+	await wait(0.4)
+	await shot("deco_avis")
+	ph.close()
+
+
+## Every phone app, after a couple of evenings, for screenshots.
+static func _apps() -> void:
+	var w := await _new_game()
+	var ph: Phone = _main.hud.phone
+	Game.add_money(240, "Caisse · Le Zinc-Zinc")
+	Game.add_money(36, "Caisse · Le Juke-Box Office")
+	Game.tonight.clients = 14
+	Game.tonight.happy = 9
+	Game.tonight.angry = 2
+	Game.complain("attente")
+	Game.complain("sale")
+	w.next_day()
+	Game.add_reputation(30)
+	ph._order("fut_ambree")
+	ph._order("billard")
+	Game.notify("Jean-Mi (habitué)", "Psst, il reste à peine 5 demis de blonde. Pense à commander chez Brass'Express.")
+	eyes(w, Vector3(-9, 0.1, 9.5), Vector3(-14, 1.6, -2))
+	await wait(0.5)
+	ph.open()
+	await wait(0.8)
+	await shot("app_accueil")
+	for app in ["sms", "brass", "shop", "travaux", "bank", "jobs", "avis"]:
+		ph.open_app(app)
+		await wait(3.8)
+		await shot("app_" + app)
+	ph.ui._shop_filter = "deco"
+	ph.open_app("shop")
+	await wait(0.4)
+	await shot("app_shop_deco")
+	ph.ui.thread = "Tonton Roger"
+	ph.open_app("thread")
+	await wait(0.4)
+	await shot("app_conversation")
+	ph.close()
+
+
+## Le Bon Coup market: listings of the day, haggling, condition on arrival, resale, trend.
+static func _marche() -> void:
+	var w := await _new_game()
+	var ph: Phone = _main.hud.phone
+	Game.money = 3000
+	var att := Game.market.filter(func(l: Dictionary) -> bool: return Catalog.item(l.item).kind == "attraction")
+	check(Game.market.size() >= 5 and att.size() >= 2, "annonces du jour (%d, dont %d attractions)" % [Game.market.size(), att.size()])
+	check(Game.trend_item() != "", "tendance de la semaine : %s" % Game.trend_item())
+	var l: Dictionary = att[0]
+	l.cond = "use"
+	l.item = "poing"
+	l.price = 225
+	ph.open()
+	await wait(0.7)
+	ph.open_app("shop")
+	await wait(3.8)
+	await shot("marche_occasions")
+	var before := int(l.price)
+	ph._offer(l.lid, 0.3)
+	check(l.haggled, "offre faite (prix %s -> %s)" % [Game.fmt(before), Game.fmt(int(l.price))])
+	ph._offer(l.lid, 0.15)
+	check(Game.messages[0].from == l.seller, "le vendeur répond par SMS : %s" % Game.messages[0].text)
+	var money := Game.money
+	ph._buy(l.lid)
+	check(l.sold and Game.orders.has("poing#use") and Game.money == money - int(l.price), "machine d'occasion achetée")
+	ph.ui._shop_filter = "neuf"
+	ph.open_app("shop")
+	await wait(0.4)
+	await shot("marche_neuf")
+	ph.close()
+	await wait(0.5)
+	var p := w.place_item("poing#use", Vector3(-4.0, 0, 3.0), 0.0, 0)
+	check(absf(p.wear - 50.0) < 0.1 and absf(p.reliability - 1.35) < 0.01, "arrive usée (%.0f %%) et s'use plus vite" % p.wear)
+	var p2 := w.place_item("poing#hs", Vector3(-2.0, 0, 3.0), 0.0, 0)
+	check(p2.broken, "une machine « à réparer » arrive en panne")
+	var val := w.resale_value(p)
+	ph.open()
+	await wait(0.7)
+	ph.ui._shop_filter = "vendre"
+	ph.open_app("shop")
+	await wait(0.4)
+	await shot("marche_revendre")
+	money = Game.money
+	ph._sell(p)
+	await wait(0.4)
+	check(val > 0 and Game.money == money + val and not is_instance_valid(p) or p.is_queued_for_deletion(), "revendue %s" % Game.fmt(val))
+	ph.close()
+	w.next_day()
+	await wait(0.4)
+	check(Game.market.size() >= 5 and not Game.market.any(func(x: Dictionary) -> bool: return x.sold), "nouvelles annonces le lendemain")
+
+
+## Arrival (bar, boxes, two standing tables), the false ceiling and buying more height.
+static func _plafond() -> void:
+	var w := await _new_game()
+	var ids := w.placed_root.get_children().filter(func(p: Node) -> bool: return p is Placeable).map(func(p: Placeable) -> String: return p.id)
+	ids.sort()
+	check(ids == ["cartons", "comptoir", "etagere", "mange_debout", "mange_debout"], "à l'arrivée : le bar, des cartons, 2 mange-debout (%s)" % ", ".join(ids))
+	check(absf(World.wall_h() - 3.2) < 0.01, "plafond bas au départ (%.1f m)" % World.wall_h())
+	eyes(w, Vector3(-6.5, 0.1, 10.5), Vector3(-12, 1.4, 1))
+	await wait(0.8)
+	await shot("arrivee")
+	var cartons: Placeable = null
+	for p in w.placed_root.get_children():
+		if p is Placeable and p.id == "cartons":
+			cartons = p
+	eyes(w, cartons.global_position + Vector3(1.8, 0.1, -1.2), cartons.global_position + Vector3(0, 0.6, 0))
+	await wait(0.4)
+	check(w.player.focus == cartons and w.player.focus_action.get("job", "") == "debarras", "on peut débarrasser les cartons (%s)" % w.player.focus_action.get("text", "rien"))
+	Input.action_press("interact")
+	await wait(2.9)
+	Input.action_release("interact")
+	await wait(0.3)
+	check(not is_instance_valid(cartons) or cartons.is_queued_for_deletion(), "cartons débarrassés")
+	Game.money = 5000
+	var ph: Phone = _main.hud.phone
+	ph.open()
+	await wait(0.7)
+	ph.open_app("travaux")
+	await wait(0.4)
+	await shot("phone_plafond")
+	ph._raise_ceiling()
+	check(Game.ceiling_work == 1, "rehausse commandée")
+	ph.close()
+	await wait(0.4)
+	w.next_day()
+	await wait(1.0)
+	check(Game.ceiling == 1 and absf(World.wall_h() - 4.2) < 0.01, "plafond rehaussé à %.1f m" % World.wall_h())
+	eyes(w, Vector3(-6.5, 0.1, 10.5), Vector3(-12, 1.4, 1))
+	await wait(0.8)
+	await shot("plafond_4m")
+	w.builder.open()
+	w.builder.set_tool("deck")
+	await wait(0.3)
+	check(not w.builder.info_ok and "Plafond" in w.builder.info, "pas d'étage sous un plafond bas (%s)" % w.builder.info)
+	w.builder.close()
+
+
+## The boss plays the machines: skill games, records that draw clients, bets.
+static func _machines() -> void:
+	var w := await _new_game()
+	var hud: Hud = _main.hud
+	var spots := {"poing": Vector3(-4.0, 0, 3.0), "fletchettes": Vector3(-1.0, 0, 7.0), "babyfoot": Vector3(-4.0, 0, 7.5)}
+	var ps := {}
+	for id in spots:
+		ps[id] = w.place_item(id, spots[id], 0.0, 0)
+	await wait(0.5)
+	for id in spots:
+		var p: Placeable = ps[id]
+		var front := p.global_position + p.global_transform.basis.z * 1.6
+		eyes(w, Vector3(front.x, 0.1, front.z), p.global_position + Vector3(0, 1.0, 0))
+		await wait(0.4)
+		check(w.player.focus == p and w.player.focus_action.get("job", "") == "play", "on peut jouer au %s (%s)" % [id, w.player.focus_action.get("text", "rien")])
+		Input.action_press("interact")
+		await wait(0.6)
+		Input.action_release("interact")
+		await wait(0.2)
+		check(is_instance_valid(hud.minigame) and hud.minigame.kind == id, "partie lancée sur la machine « %s »" % id)
+		await wait(2.4)
+		await shot("jeu_" + id)
+		hud.minigame.autoplay(720 if id == "poing" else 400)
+		await wait(2.6)
+		check(not is_instance_valid(hud.minigame) and not hud.blocks_movement(), "partie terminée")
+	var poing: Placeable = ps.poing
+	check(poing.record == 720 and poing.record_who == "Patron", "record du patron affiché (%d)" % poing.record)
+	check(poing.record_pull() > 1.5, "un record attire les clients (x%.2f)" % poing.record_pull())
+	var front2 := poing.global_position + poing.global_transform.basis.z * 2.4
+	eyes(w, Vector3(front2.x + 1.0, 0.1, front2.z), poing.global_position + Vector3(0, 1.8, 0))
+	await wait(0.5)
+	await shot("record_machine")
+	# A client can beat a weak record.
+	var flp: Placeable = ps.fletchettes
+	var c := Npc.new()
+	w.npc_root.add_child(c)
+	c.setup(w, "rnd:11", "Kévin Tamarre", false)
+	c.global_position = Vector3(-2, 0.1, 5)
+	flp.record = 150
+	flp.record_who = "Patron"
+	for i in 200:
+		flp.client_try_record(c)
+		if flp.record_who != "Patron":
+			break
+	check(flp.record_who == "Kévin Tamarre", "un client peut battre ton record (%d par %s)" % [flp.record, flp.record_who])
+	# Bets: a client dares the boss at the baby-foot (bar open, or he goes home).
+	w.toggle_open()
+	var bf: Placeable = ps.babyfoot
+	for round in [[800, true], [100, false]]:
+		c.defi_machine = bf
+		c.bet = 20
+		c.defi_score = 500
+		c.state = "defi"
+		c.timer = 60.0
+		var front3 := bf.global_position + bf.global_transform.basis.z * 1.8
+		eyes(w, Vector3(front3.x, 0.1, front3.z), bf.global_position + Vector3(0, 1.0, 0))
+		await wait(0.4)
+		check(w.player.focus == bf and w.player.focus_action.get("job", "") == "duel", "le défi se relève à la machine (%s)" % w.player.focus_action.get("text", "rien"))
+		var money := Game.money
+		Input.action_press("interact")
+		await wait(0.6)
+		Input.action_release("interact")
+		await wait(1.8)
+		if round[0] == 800:
+			await shot("jeu_defi")
+		hud.minigame.autoplay(round[0])
+		await wait(2.6)
+		if round[1]:
+			check(Game.money == money + 20, "pari gagné : +20 € (%s)" % Game.fmt(Game.money - money))
+		else:
+			check(Game.money == money - 20, "pari perdu : -20 € (%s)" % Game.fmt(Game.money - money))
+		check(c.state not in ["defi", "duel"], "le client repart après le défi (%s)" % c.state)
+
+
+## Every machine is played for real, in the world: inputs go to the machine's own game.
+static func _jeux() -> void:
+	var w := await _new_game()
+	var hud: Hud = _main.hud
+	w.toggle_open()
+	var ids := ["poing", "fletchettes", "basket", "bowling", "billard", "airhockey", "babyfoot", "flipper", "pince", "borne", "canap", "danse"]
+	for id in ids:
+		var at := Vector3(-3.0, 0, 4.0) if id != "bowling" else Vector3(-3.0, 0, -1.0)
+		var p := w.place_item(id, at, 0.0, 0)
+		await wait(0.3)
+		eyes(w, p.global_position + Vector3(0, 0.1, 2.5), p.global_position + Vector3(0, 1.0, 0))
+		hud.start_minigame(p, null)
+		var g := hud.minigame
+		check(is_instance_valid(g) and g.kind == id, "partie lancée au %s" % id)
+		check(hud.blocks_movement(), "le patron ne marche pas pendant la partie")
+		await wait(1.5)
+		check(g.phase == "play", "%s : on joue (%s)" % [id, g.phase])
+		check(g.cam.current, "%s : la vue est sur la machine" % id)
+		match id:
+			"poing":
+				for _i in 80:
+					await wait(0.02)
+					if g.get("_level") > 0.9:
+						break
+				g._button(true, 0)
+				await wait(0.12)
+				await shot("jeu_poing")
+				await wait(1.4)
+				check(g.get("_tries").size() == 1, "poing : un coup porté (%s)" % str(g.get("_tries")))
+			"fletchettes":
+				for k in 2:
+					g._button(true, 0)
+					await wait(0.75)
+					g._button(false, 0)
+					await wait(0.5)
+				await shot("jeu_fletchettes")
+				check(g.get("_left") == 1, "fléchettes : deux lancers")
+			"basket":
+				g._mouse(Vector2(0, 0.02))
+				g._button(true, 0)
+				await wait(0.42)
+				g._button(false, 0)
+				await wait(0.3)
+				await shot("jeu_basket")
+				await wait(1.2)
+			"bowling":
+				await shot("jeu_bowling_vise")
+				g._button(true, 0)
+				await wait(0.9)
+				g._button(false, 0)
+				await wait(1.6)
+				await shot("jeu_bowling")
+				await wait(2.5)
+				await shot("jeu_bowling_quilles")
+				check(g.get("_roll") >= 1 or g.phase != "play", "bowling : la boule est lancée")
+			"billard":
+				g._button(true, 0)
+				await wait(0.5)
+				await shot("jeu_billard_vise")
+				g._button(false, 0)
+				await wait(0.7)
+				await shot("jeu_billard")
+				check(g.get("_shots") == 1, "billard : un coup joué")
+			"airhockey":
+				for k in 30:
+					g._mouse(Vector2(0.004 * sin(k * 0.3), -0.003))
+					await wait(0.03)
+				await shot("jeu_airhockey")
+			"babyfoot":
+				await wait(0.8)
+				g._button(true, 0)
+				await wait(0.08)
+				await shot("jeu_babyfoot")
+			"flipper":
+				await wait(1.2)
+				g._button(true, 0)
+				await wait(0.1)
+				await shot("jeu_flipper")
+				g._button(false, 0)
+			"pince":
+				g._mouse(Vector2(0.15, -0.05))
+				await wait(0.3)
+				await shot("jeu_pince_vise")
+				g._button(true, 0)
+				await wait(1.6)
+				await shot("jeu_pince")
+			"borne":
+				g._button(true, 0)
+				await wait(1.5)
+				await shot("jeu_borne")
+			"canap":
+				g._mouse(Vector2(0.05, 0))
+				await wait(2.0)
+				await shot("jeu_canap")
+			"danse":
+				await wait(1.6)
+				g._key(KEY_LEFT, true)
+				await wait(0.05)
+				await shot("jeu_danse")
+		g.autoplay(500)
+		await wait(1.6)
+		check(not is_instance_valid(hud.minigame), "%s : partie finie, retour au patron" % id)
+		check(w.player.camera.current, "%s : la vue revient au patron" % id)
+		check(p.record == 500, "%s : record enregistré (%d)" % [id, p.record])
+		p.queue_free()
+		await wait(0.2)
 
 
 ## Line-up of every character, to judge them side by side.
@@ -134,6 +732,25 @@ static func _vue() -> void:
 			eyes(w, views[i][0], views[i][1])
 			await wait(1.2)
 			await shot("vue_%d_%d" % [int(hour), i])
+	var fwd := Vector3(sin(-0.6), 0, cos(-0.6))
+	eyes(w, Vector3(-5.6, 0.1, 6.6) + fwd * 1.4, Vector3(-5.6, 0.85, 6.6))
+	await wait(0.6)
+	await shot("vue_ardoise")
+	eyes(w, Vector3(-11.0, 0.1, 0.8), Vector3(-11.0, 1.5, -2.0))
+	await wait(0.6)
+	await shot("vue_panneau")
+	eyes(w, Vector3(-6.0, 0.1, 3.2), Vector3(-7.4, 1.7, 0.0))
+	await wait(0.6)
+	await shot("vue_jukebox")
+	eyes(w, Vector3(-12.0, 0.1, 4.2), Vector3(-12.0, 1.9, -0.75))
+	await wait(0.6)
+	await shot("vue_etagere")
+	eyes(w, Vector3(-11.6, 0.1, -0.1), Vector3(-11.6, 1.15, 1.0))
+	await wait(0.6)
+	await shot("vue_zinc_barman")
+	eyes(w, Vector3(-11.4, 0.1, 2.4), Vector3(-11.6, 1.2, 0.9))
+	await wait(0.6)
+	await shot("vue_zinc_client")
 	# Some clients at the counter, to judge characters next to the props.
 	for k in 3:
 		var c := Npc.new()
@@ -177,18 +794,32 @@ static func _start() -> void:
 	check(w.builder.placing == "poing", "déballage -> placement de la machine")
 	var err := w.builder.can_place(w.builder.ghost_size, Vector3(-4.0, 0, 1.0), 0.0, 0)
 	check(err == "", "emplacement libre accepté (%s)" % err)
-	var err2 := w.builder.can_place(w.builder.ghost_size, Vector3(-12.0, 0, 0.2), 0.0, 0)
+	var err2 := w.builder.can_place(w.builder.ghost_size, Vector3(-12.0, 0, 1.0), 0.0, 0)
 	check(err2 != "", "emplacement sur le comptoir refusé (%s)" % err2)
 	w.builder.cancel_place()
 	Game.stock.erase("poing")
 	w.place_item("poing", Vector3(-4.0, 0, 1.0), 0.0, 0)
 	await wait(0.5)
+	# There is room to stand behind the counter, between the zinc and the bottle shelves.
+	eyes(w, Vector3(-12.0, 0.1, -0.05), Vector3(-12.0, 1.0, 3.0))
+	await wait(0.6)
+	var bp := w.player.global_position
+	check(absf(bp.z + 0.05) < 0.15 and absf(bp.x + 12.0) < 0.15, "on tient derrière le comptoir (%s)" % bp.snapped(Vector3.ONE * 0.01))
 	w.toggle_open()
 	check(Game.is_open, "pancarte ouverte")
 	w.fast_forward = 4.0
 	var t0 := Game.money
+	var served := false
 	for i in 120:
 		await wait(0.5)
+		# The boss serves whoever waits at the bar, through the real aim + hold path once.
+		for n in w.npc_root.get_children():
+			if n is Npc and n.state == "commande":
+				if not served:
+					served = true
+					await _serve_pint(w, n)
+				else:
+					n.serve()
 		var c := 0
 		for p in w.attractions():
 			c += p.cash
@@ -295,6 +926,9 @@ static func _trouble() -> void:
 
 static func _build() -> void:
 	var w := await _new_game()
+	# Upper floors need the double-height ceiling.
+	Game.ceiling = Catalog.CEILINGS.size() - 1
+	w.rebuild_zone_walls()
 	var st := w.structure
 	w.builder.open()
 	Game.money = 20000
@@ -377,20 +1011,48 @@ static func _night() -> void:
 
 static func _phone() -> void:
 	var w := await _new_game()
+	var ph: Phone = _main.hud.phone
 	eyes(w, Vector3(-7, 0.1, 8), Vector3(-12, 1.0, 0.5))
-	_main.hud.phone.open()
+	await wait(0.3)
+	await shot("hud")
+	Game.notify("Maman", "T'as mangé ? Pas que des chips hein.")
 	await wait(0.6)
+	await shot("hud_sms")
+	ph.open()
+	await wait(0.8)
+	check(ph.opened and ph.visible, "téléphone sorti")
 	await shot("phone_home")
-	_main.hud.phone.open_app("shop")
-	await wait(0.3)
-	await shot("phone_shop")
+	# A real click on the 3D screen opens Brass'Express.
+	var at := ph.screen_point(Vector2(16 + 104.5 * 1.5, 463))
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.position = at
+	press.global_position = at
+	press.pressed = true
+	Input.parse_input_event(press)
+	var release := press.duplicate() as InputEventMouseButton
+	release.pressed = false
+	Input.parse_input_event(release)
+	await wait(0.4)
+	check(ph.ui.app == "brass", "clic sur l'icône Brass'Express (%s, écran %s)" % [ph.ui.app, at.snapped(Vector2.ONE)])
+	await shot("phone_brass")
 	var before := Game.money
-	_main.hud.phone._order("plante")
-	check(Game.orders.has("plante") and Game.money < before, "commande passée")
-	_main.hud.phone.open_app("jobs")
-	await wait(0.3)
-	await shot("phone_jobs")
-	_main.hud.phone.close()
+	ph._order("fut_ambree")
+	check(Game.orders.has("fut_ambree") and Game.money < before, "fût d'ambrée commandé")
+	check(Game.messages.size() > 0 and Game.messages[0].from == "Brass'Express", "SMS de confirmation du grossiste")
+	for app in ["shop", "sms", "bank", "jobs", "avis"]:
+		ph.open_app(app)
+		await wait(0.35)
+		await shot("phone_" + app)
+	ph.ui.thread = "Tonton Roger"
+	ph.open_app("thread")
+	await wait(0.35)
+	await shot("phone_thread")
+	ph._order("plante")
+	check(Game.orders.has("plante"), "commande passée sur Le Bon Coup")
+	ph.close()
+	await wait(0.5)
+	check(not ph.visible, "téléphone rangé")
 	Game.add_reputation(200)
 	check(Game.level >= 2, "rang monté (%d)" % Game.level)
 	_main.hud.show_report(Game.tonight)
@@ -406,7 +1068,7 @@ static func _gallery() -> void:
 	var x := -14.0
 	var z := -8.0
 	for id in Catalog.ITEMS:
-		if id in ["comptoir", "grattage", "bowling"]:
+		if id in ["comptoir", "jukebox", "bowling"]:
 			continue
 		var it: Dictionary = Catalog.ITEMS[id]
 		w.place_item(id, Vector3(x, 0, z), 0.0, 0)

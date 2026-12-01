@@ -16,6 +16,12 @@ var slot_defs: Array = []
 var slot_users: Array = []
 var cash := 0
 var wear := 0.0
+## How fast it wears (second-hand machines wear faster).
+var reliability := 1.0
+## Best score on this machine and who holds it ("Patron" or a client's name).
+var record := 0
+var record_who := ""
+var _record_label: Label3D
 var broken := false
 var light: Light3D
 var _coins: Node3D
@@ -42,7 +48,7 @@ func _build() -> void:
 	add_child(model)
 	var bb := Props.bounds(model)
 	size = data.get("size", Vector2(maxf(bb.size.x, 0.4), maxf(bb.size.z, 0.4)))
-	height = maxf(bb.size.y, 0.3)
+	height = float(data.get("height", maxf(bb.size.y, 0.3)))
 	if not data.get("flat", false):
 		body = StaticBody3D.new()
 		body.collision_layer = Geo.LAYER_WORLD
@@ -81,6 +87,16 @@ func _build() -> void:
 		_alert.position = Vector3(0, minf(height, 2.6) + 0.7, 0)
 		_alert.visible = false
 		add_child(_alert)
+		if Catalog.GAMES.has(id):
+			_record_label = Label3D.new()
+			_record_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			_record_label.font_size = 36
+			_record_label.outline_size = 9
+			_record_label.pixel_size = 0.0032
+			_record_label.position = Vector3(0, minf(height, 2.4) + 0.35, 0)
+			_record_label.visibility_range_end = 14.0
+			_record_label.visible = false
+			add_child(_record_label)
 	add_to_group("placeable")
 	add_to_group("holdable")
 
@@ -145,7 +161,7 @@ func use_done(rough := 1.0) -> String:
 func add_wear(amount: float) -> void:
 	if broken:
 		return
-	wear = minf(100.0, wear + amount)
+	wear = minf(100.0, wear + amount * reliability)
 	if wear >= 100.0:
 		broken = true
 		Sfx.play_at("thud", global_position, 0.6)
@@ -222,24 +238,58 @@ func _make_smoke() -> GPUParticles3D:
 # ---------------------------------------------------------------- hold actions
 
 func hold_action(actor: Node) -> Dictionary:
+	if data.get("junk", false):
+		var r: String = actor.get("role") if actor.get("role") != null else "patron"
+		if r == "patron":
+			return {"text": "Débarrasser %s" % str(data.name).to_lower(), "time": 2.4, "job": "debarras", "verb": "Débarras"}
+		return {}
+	if data.get("kind", "") == "trash" and actor.get("carry") != null and actor.carry.get("kind", "") == "fut" and not actor.carry.get("full", true):
+		return {"text": "Jeter le fût vide", "time": 0.8, "job": "jeter", "verb": "Poubelle"}
 	if not is_attraction():
 		return {}
 	var role: String = actor.get("role") if actor.get("role") != null else "patron"
 	if broken and role in ["patron", "maintenance"]:
 		return {"text": "Réparer %s" % data.name, "time": 2.4, "job": "repair", "verb": "Réparation"}
+	if role == "patron" and not broken and Catalog.GAMES.has(id):
+		var rival := challenger()
+		if rival:
+			return {"text": "Relever le défi de %s (mise %s)" % [rival.display_name, Game.fmt(rival.bet)], "time": 0.4, "job": "duel", "verb": "Défi"}
 	if cash > 0 and role in ["patron", "caisse"]:
 		return {"text": "Récupérer %s" % Game.fmt(cash), "time": clampf(0.5 + cash / 60.0, 0.6, 1.6), "job": "cash", "verb": "Encaissement"}
 	if wear > 45.0 and role in ["patron", "maintenance"]:
 		return {"text": "Entretenir %s" % data.name, "time": 1.4, "job": "repair", "verb": "Entretien"}
+	if role == "patron" and Catalog.GAMES.has(id):
+		var rec := ("record %d (%s)" % [record, "toi" if record_who == "Patron" else record_who]) if record > 0 else "pas encore de record"
+		return {"text": "Jouer · %s" % rec, "time": 0.4, "job": "play", "verb": "Partie"}
 	return {}
 
 
 func hold_done(actor: Node, action: Dictionary) -> void:
 	match action.job:
+		"play", "duel":
+			var hud: Hud = actor.world.hud if actor.get("world") else null
+			if hud:
+				hud.start_minigame(self, challenger() if action.job == "duel" else null)
+			return
+		"debarras":
+			Game.add_money(25, "Trouvé dans un carton")
+			Game.toast.emit("Cartons débarrassés. Tu trouves 25 € au fond du dernier !", UiTheme.GOOD)
+			Sfx.play_at("paper", global_position)
+			remove_from_group("placeable")
+			var w := get_parent()
+			while w and not (w is World):
+				w = w.get_parent()
+			queue_free()
+			if w:
+				w.request_bake()
+			return
+		"jeter":
+			actor.carry = {}
+			Sfx.play_at("thud", global_position, 0.8)
 		"cash":
 			var amount := cash
 			cash = 0
-			Game.add_money(amount, "caisse")
+			Game.add_money(amount, "Caisse · %s" % data.get("name", "?"))
 			if actor.has_method("collect_fx"):
 				actor.collect_fx(global_position + Vector3(0, 1.0, 0), amount)
 			Sfx.play_at("cash", global_position)
@@ -278,11 +328,72 @@ func _process(delta: float) -> void:
 
 
 func save_data() -> Dictionary:
-	return {"id": id, "x": snappedf(position.x, 0.01), "y": snappedf(position.y, 0.01), "z": snappedf(position.z, 0.01), "r": snappedf(rotation.y, 0.001), "lv": level, "cash": cash, "wear": snappedf(wear, 0.1), "broken": broken}
+	return {"id": id, "x": snappedf(position.x, 0.01), "y": snappedf(position.y, 0.01), "z": snappedf(position.z, 0.01), "r": snappedf(rotation.y, 0.001), "lv": level, "cash": cash, "wear": snappedf(wear, 0.1), "broken": broken, "rel": reliability, "rec": record, "rec_who": record_who}
 
 
 func load_data(d: Dictionary) -> void:
 	cash = int(d.get("cash", 0))
 	wear = float(d.get("wear", 0.0))
 	broken = bool(d.get("broken", false))
+	reliability = float(d.get("rel", 1.0))
+	record = int(d.get("rec", 0))
+	record_who = str(d.get("rec_who", ""))
+	_show_record()
 	_refresh()
+
+
+# ---------------------------------------------------------------- records and bets
+
+## A client waiting at this machine to challenge the boss, if any.
+func challenger() -> Npc:
+	for n in get_tree().get_nodes_in_group("npc"):
+		if n is Npc and n.state == "defi" and n.defi_machine == self:
+			return n
+	return null
+
+
+func _show_record() -> void:
+	if _record_label == null:
+		return
+	_record_label.visible = record > 0
+	var mine := record_who == "Patron"
+	_record_label.text = "RECORD %d · %s" % [record, "PATRON" if mine else record_who.to_upper()]
+	_record_label.modulate = UiTheme.GOLD if mine else Color(0.75, 0.9, 1.0)
+
+
+## How much a boss record draws people to this machine (1 = no effect).
+func record_pull() -> float:
+	return 1.0 + float(record) / 1000.0 if record_who == "Patron" else 1.0
+
+
+## The boss finished a game here (against `rival` or alone).
+func game_result(score: int, rival: Npc) -> void:
+	if score > record:
+		var beaten := record_who if record_who != "Patron" else ""
+		record = score
+		record_who = "Patron"
+		_show_record()
+		Game.add_reputation(0.6)
+		Game.toast.emit("Nouveau record au %s : %d ! Les clients vont vouloir le battre." % [data.name, score], UiTheme.GOLD)
+		if beaten != "":
+			Game.notify(beaten, "Ok ok, t'as repris le record au %s… Je reviendrai." % data.name)
+	if rival == null or not is_instance_valid(rival):
+		return
+	rival.duel_over(score > rival.defi_score)
+
+
+## A client may beat the boss's record while playing.
+func client_try_record(n: Npc) -> void:
+	if record_who != "Patron" or record <= 0:
+		if record == 0 and randf() < 0.15:
+			record = int(250 + randf() * 400)
+			record_who = n.display_name
+			_show_record()
+		return
+	var chance := 0.25 * pow(1.0 - float(record) / 1000.0, 2.0)
+	if randf() < chance:
+		record = mini(999, record + randi_range(5, 60))
+		record_who = n.display_name
+		_show_record()
+		n.say("RECORD !!! Battu, le patron !", UiTheme.GOLD, 3.0)
+		Game.notify(n.display_name, "J'ai battu ton record au %s : %d ! Viens le reprendre si t'es cap'." % [data.name, record])

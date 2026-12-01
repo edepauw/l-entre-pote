@@ -79,8 +79,6 @@ func _build() -> void:
 	add_child(_blocker)
 	_sign = Node3D.new()
 	add_child(_sign)
-	_place_sign()
-	add_to_group("holdable")
 	add_to_group("clutter")
 
 
@@ -93,30 +91,15 @@ func _place_sign() -> void:
 	_sign.position = p
 	Geo.cyl(_sign, 0.04, 1.4, Vector3(0, 0.7, 0), Geo.std(Color(0.3, 0.3, 0.32)))
 	Geo.box(_sign, Vector3(1.6, 0.8, 0.05), Vector3(0, 1.5, 0), Geo.std(Color(0.95, 0.8, 0.2)))
-	var l := Geo.label(_sign, "%s\nDéblayer : %s" % [zname, Game.fmt(cost)], Vector3(0, 1.5, 0.03), 40, Color(0.15, 0.1, 0.05), 0.0, 0)
-	l.pixel_size = 0.0045
+	var l := Geo.label(_sign, "%s\nDéblayer : %s" % [zname, Game.fmt(cost)], Vector3(0, 1.5, 0.03), 48, Color(0.15, 0.1, 0.05), 0.0, 0)
+	l.pixel_size = 0.0022
 
 
 func sign_pos() -> Vector3:
 	return _sign.global_position
 
 
-func hold_action(actor: Node) -> Dictionary:
-	var role: String = actor.get("role") if actor.get("role") != null else "patron"
-	if role != "patron":
-		return {}
-	return {"text": "Déblayer « %s » (%s)" % [zname, Game.fmt(cost)], "time": 1.8, "job": "clutter", "verb": "Déblayage", "pos": sign_pos()}
-
-
-func hold_done(_actor: Node, _action: Dictionary) -> void:
-	if not Game.spend(cost):
-		Sfx.play("deny")
-		return
-	clear(true)
-
-
 func clear(animated: bool) -> void:
-	remove_from_group("holdable")
 	remove_from_group("clutter")
 	if not Game.zones_cleared.has(zid):
 		Game.zones_cleared.append(zid)
