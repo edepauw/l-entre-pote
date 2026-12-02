@@ -137,14 +137,10 @@ func _environment() -> void:
 	env.ssil_enabled = true
 	env.ssil_radius = 4.0
 	env.ssil_intensity = 1.2
-	env.sdfgi_enabled = true
-	env.sdfgi_use_occlusion = true
-	env.sdfgi_cascades = 3
-	env.sdfgi_min_cell_size = 0.15
-	# Light bouncing between a pale floor and the ceiling of a closed room piles up into
-	# a milky haze: keep the bounce subtle.
-	env.sdfgi_energy = 0.7
-	env.sdfgi_bounce_feedback = 0.25
+	# No SDFGI: in the dark closed room its reflections turned every rounded surface into
+	# a mirror (clients looked chrome-plated) and blotched the floor. SSIL and the warm
+	# ambient colour do the bounce light.
+	env.sdfgi_enabled = false
 	env.volumetric_fog_enabled = true
 	env.volumetric_fog_density = 0.012
 	env.volumetric_fog_albedo = Color(0.9, 0.85, 0.8)

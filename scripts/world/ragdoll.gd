@@ -22,12 +22,54 @@ static func create(parent: Node3D, skeleton: Skeleton3D, velocity: Vector3, appl
 	return r
 
 
+## Muscles cut off mid-step: every part keeps the pose and the exact velocity it had
+## (no kick, no spin), so the body just carries on and crumples under its own weight.
+static func go_limp(parent: Node3D, skeleton: Skeleton3D, velocity: Vector3) -> Ragdoll:
+	var r := Ragdoll.new()
+	r._limp = true
+	parent.add_child(r)
+	r._build(skeleton, velocity, false)
+	return r
+
+
+var _limp := false
+
+
 func _bone_world(i: int) -> Transform3D:
 	return skel.global_transform * skel.get_bone_global_pose(i)
 
 
+## Modifiers (PoteLife) we switched off: they would keep posing the arms and head on top
+## of the bodies (arms stuck along the sides). Switched back on when the doll goes.
+var _muted: Array[SkeletonModifier3D] = []
+
+
+func _exit_tree() -> void:
+	for m in _muted:
+		if is_instance_valid(m):
+			m.active = true
+	_muted.clear()
+
+
 func _build(skeleton: Skeleton3D, velocity: Vector3, apples: bool) -> void:
 	skel = skeleton
+	# Keep the pose as it was on screen (modifiers included): muting them would otherwise
+	# snap the arms back to the clip's, stuck out at 45°.
+	var seen := []
+	for i in skel.get_bone_count():
+		var g := skel.get_bone_global_pose(i)
+		var p := skel.get_bone_parent(i)
+		seen.append(skel.get_bone_global_pose(p).affine_inverse() * g if p >= 0 else g)
+	for m in skel.get_children():
+		if m is SkeletonModifier3D and m.active:
+			m.active = false
+			_muted.append(m)
+	for i in skel.get_bone_count():
+		var t: Transform3D = seen[i]
+		skel.set_bone_pose_position(i, t.origin)
+		skel.set_bone_pose_rotation(i, t.basis.get_rotation_quaternion())
+		skel.set_bone_pose_scale(i, Vector3.ONE)
+	skel.force_update_all_bone_transforms()
 	var idx := {}
 	for i in skel.get_bone_count():
 		idx[skel.get_bone_name(i)] = i
@@ -89,8 +131,18 @@ func _build(skeleton: Skeleton3D, velocity: Vector3, apples: bool) -> void:
 		var basis := bw.basis.orthonormalized()
 		rb.global_transform = Transform3D(basis, info.center)
 		rb.add_child(cs)
-		rb.linear_velocity = velocity + Vector3(randf_range(-1, 1), randf_range(0, 1), randf_range(-1, 1)) * velocity.length() * 0.25
-		rb.angular_velocity = Vector3(randf_range(-6, 6), randf_range(-6, 6), randf_range(-6, 6))
+		if _limp:
+			# The whole body keeps its momentum, the top a touch more than the feet (they
+			# catch on the floor): he pitches forward and slides on, no sudden stop.
+			var h := clampf((info.center.y - feet_y) / maxf(0.01, head_o.y - feet_y), 0.0, 1.0)
+			rb.linear_velocity = velocity * lerpf(0.85, 1.15, h)
+			pm.bounce = 0.02
+			pm.friction = 0.25
+			if b != torso_i and b != head_i:
+				rb.angular_damp = 0.3   # limbs flop
+		else:
+			rb.linear_velocity = velocity + Vector3(randf_range(-1, 1), randf_range(0, 1), randf_range(-1, 1)) * velocity.length() * 0.25
+			rb.angular_velocity = Vector3(randf_range(-6, 6), randf_range(-6, 6), randf_range(-6, 6))
 		bodies[b] = rb
 		offsets[b] = rb.global_transform.affine_inverse() * bw
 		driver[b] = b
@@ -164,6 +216,10 @@ func _physics_process(delta: float) -> void:
 	if skel == null or not is_instance_valid(skel):
 		return
 	_t += delta
+	if _limp and _t > 0.9 and _t - delta <= 0.9:
+		# Slid far enough: the body grips the floor again.
+		for b in bodies:
+			bodies[b].physics_material_override.friction = 0.9
 	if _t > 2.0 and _t - delta <= 2.0:
 		# Settle down once the fall is over, so bodies stop twitching on the floor.
 		for b in bodies:

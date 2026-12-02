@@ -283,11 +283,11 @@ const TROUBLE_NAMES := ["Rayan", "Alex", "Rocky", "Bob", "Jean-Michel", "Kévin"
 ## What clients ask for at the bar, poured at the tap tower of the zinc.
 ## tap: index of the tap on the counter (0 red, 1 blue, 2 yellow handle).
 const DRINKS := {
-	"blonde": {"name": "une blonde", "tap": 2, "color": Color(1.0, 0.72, 0.12), "foam": true,
+	"blonde": {"name": "une blonde", "tap": 2, "alcool": true, "color": Color(1.0, 0.72, 0.12), "foam": true,
 		"asks": ["Une blonde !", "Un demi de blonde, patron !", "Une pression bien fraîche !", "Une blonde, s'te plaît !"]},
-	"ambree": {"name": "une ambrée", "tap": 0, "color": Color(0.75, 0.3, 0.08), "foam": true,
+	"ambree": {"name": "une ambrée", "tap": 0, "alcool": true, "color": Color(0.75, 0.3, 0.08), "foam": true,
 		"asks": ["Une ambrée !", "Un demi d'ambrée !", "Une ambrée, et pas trop de mousse !"]},
-	"limonade": {"name": "une limonade", "tap": 1, "color": Color(0.75, 0.92, 1.0), "foam": false,
+	"limonade": {"name": "une limonade", "tap": 1, "alcool": false, "color": Color(0.75, 0.92, 1.0), "foam": false,
 		"asks": ["Une limonade !", "Une limo, s'il vous plaît !", "Un truc sans alcool… une limonade ?"]},
 }
 

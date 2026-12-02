@@ -49,6 +49,16 @@ var _mind_t := 0.0
 ## Icon of the most pressing need over a gauge; full and he goes home.
 var need_bubble: NeedBubble
 var _order_time := 1.0
+## Alcohol in him, in glasses (each sip of beer adds its share, it wears off slowly).
+## Past TIPSY he sways, zigzags and lets his arms dangle; past FALL_AT he may fall flat.
+var drunk := 0.0
+const TIPSY := 0.8
+const SMASHED := 3.0
+const FALL_AT := 2.4
+const SOBER_RATE := 0.008     # glasses per second
+var _sway_t := 0.0
+var _drunk_fall := false
+var _state_before_fall := ""
 ## Bar-wide limit on thought bubbles, so the room doesn't turn into a comic strip.
 static var _last_thought_ms := -100000
 const THOUGHT_GAP_MS := 2500
@@ -98,6 +108,8 @@ func _update_life(spd: float) -> void:
 	if life == null:
 		return
 	life.speed = spd
+	life.drunk = tipsy()
+	life.holding_glass = _glass != null and is_instance_valid(_glass)
 	_talk_t -= get_physics_process_delta_time()
 	life.talking = _talk_t > 0.0
 	var p: Node3D = world.player if world else null
@@ -106,6 +118,11 @@ func _update_life(spd: float) -> void:
 		life.look_at = p.global_position + Vector3(0, 1.6, 0)
 	elif _look != Vector3.ZERO and state == "use":
 		life.look_at = _look
+
+
+## How drunk he looks, 0 (sober) to 1 (smashed).
+func tipsy() -> float:
+	return clampf((drunk - TIPSY) / (SMASHED - TIPSY), 0.0, 1.0)
 
 
 func level() -> int:
@@ -152,8 +169,10 @@ func _physics_process(delta: float) -> void:
 			d.y = 0.0
 		if d.length() > 0.01:
 			v = d.normalized() * speed
+			v = _stagger(v, delta)
 	else:
 		_has_dest = false
+	drunk = maxf(0.0, drunk - SOBER_RATE * delta)
 	velocity.x = v.x
 	velocity.z = v.z
 	if is_on_floor():
@@ -183,6 +202,46 @@ func _physics_process(delta: float) -> void:
 		if _look != Vector3.ZERO:
 			_face(delta)
 	_last_pos = global_position
+
+
+## Drunk walk: slower, weaving left and right of his path, now and then a lurch; past
+## FALL_AT he can trip and go down.
+func _stagger(v: Vector3, delta: float) -> Vector3:
+	var w := tipsy()
+	if w <= 0.0:
+		return v
+	_sway_t += delta
+	var dir := v.normalized()
+	var side := Vector3(-dir.z, 0, dir.x)
+	var weave := sin(_sway_t * 2.1) * 0.9 + sin(_sway_t * 5.3) * 0.25
+	v = v * (1.0 - 0.4 * w) + side * weave * speed * 0.55 * w
+	if drunk > FALL_AT and randf() < delta * 0.07 * (1.0 + drunk - FALL_AT):
+		call_deferred("fall_drunk", v)
+	return v
+
+
+## Trips over his own feet: down like a sack, up again a few seconds later, a bit soberer.
+func fall_drunk(v := Vector3.ZERO) -> void:
+	if ko or thrown or grabbed:
+		return
+	ko = true
+	_drunk_fall = true
+	_state_before_fall = state
+	ko_timer = randf_range(4.0, 7.0)
+	_leave_slot()
+	var skel := avatar.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+	if avatar.anim:
+		avatar.anim.stop()
+		avatar.anim.active = false
+	avatar.set_process(false)
+	collision_layer = 0
+	# He goes on with the speed he had (the weave included) and just stops holding himself up.
+	var carry := Vector3(velocity.x, 0, velocity.z)
+	if carry.length() < 0.3:
+		carry = v
+	ragdoll = Ragdoll.go_limp(world, skel, carry)
+	Sfx.play_at("thud", global_position, 0.8, 1.4)
+	say("Wooouh…", Color(1, 1, 1), 1.5)
 
 
 func _face(delta: float) -> void:
@@ -547,9 +606,26 @@ func receive(g: Dictionary) -> bool:
 # ---------------------------------------------------------------- drinking around
 
 var _glass: Glass
+## Shoulder to middle of the mitten, along the arm bone; how high the mitten grips the glass.
+const HAND_REACH := 0.15
+## The glass stands on the inner side of the mitten (the hand wraps it from outside).
+const GLASS_IN := 0.075
+const GRIP := 0.45
+## A sip: the glass goes up to the mouth and tilts, then comes back down.
+const SIP_TIME := 1.8
+## Rim just in front of the lips; the bottom raised this many degrees above level.
+const RIM_OUT := 0.03
+const SIP_RAISE := 35.0
 var _sips := 0.0
 var _sip_t := 0.0
+var _sip_anim := -1.0
 var _move_t := 0.0
+## He can't drink: while the glass is at his lips, drops run off his chin to the floor.
+var _spill: Spill
+var _drip_t := 0.0
+const DRIP_EVERY := 0.08
+## Which side of the body the mitten holds the glass (+/- the avatar's X axis).
+var _grip_side := -1.0
 
 
 func _start_drinking(g: Dictionary) -> void:
@@ -567,10 +643,13 @@ func _start_drinking(g: Dictionary) -> void:
 	att.bone_name = "arm-right"
 	skel.add_child(att)
 	var hand := Node3D.new()
-	hand.position = Vector3(-0.115, 0, 0.0)
+	# Middle of the mitten, at the end of the (long) arm.
+	hand.position = Vector3(-HAND_REACH, 0, 0.0)
 	att.add_child(hand)
 	hand.add_child(_glass)
 	_glass.set_meta("hand", hand)
+	if avatar.life:
+		avatar.life.arm_reach = HAND_REACH
 	_drink_spot()
 
 
@@ -625,19 +704,133 @@ func _drink_spot() -> void:
 	_move_t = randf_range(9.0, 16.0)
 
 
+## Advances the sip under way and returns how far the glass is raised (0..1): up in a
+## quarter of the time, held at the lips, then down.
+func _sip_amount(delta: float) -> float:
+	if _sip_anim < 0.0:
+		return 0.0
+	_sip_anim += delta
+	var t := _sip_anim / SIP_TIME
+	if t >= 1.0:
+		_sip_anim = -1.0
+		return 0.0
+	var s := clampf(minf(t / 0.25, (1.0 - t) / 0.25), 0.0, 1.0)
+	return s * s * (3.0 - 2.0 * s)
+
+
+## The glass lives in the hand socket (a node at the middle of the mitten, on the arm
+## bone) and is always placed from where the mitten is: the mitten wraps its outer side
+## at GRIP height. Held, it stands upright; sipping, it tilts towards the mouth while the
+## arm (stretched a little) carries the mitten to where the rim meets the lips.
+func _place_glass(s: float) -> void:
+	var hand: Node3D = _glass.get_meta("hand")
+	var b := avatar.global_transform.basis
+	var fwd := b.z.normalized()
+	var flat_out := Vector3(hand.global_position.x - global_position.x, 0, hand.global_position.z - global_position.z)
+	if s <= 0.0 and flat_out.length() > 0.01:
+		_grip_side = signf(flat_out.dot(b.x))
+	var out := b.x.normalized() * _grip_side
+	var h := Glass.H * 1.4
+	var to_bottom := (fwd * cos(deg_to_rad(SIP_RAISE)) + Vector3.UP * sin(deg_to_rad(SIP_RAISE))).normalized()
+	var up := Vector3.UP.slerp(-to_bottom, s).normalized()
+	var o := (out - up * out.dot(up)).normalized()
+	_glass.global_transform = Transform3D(Basis(Quaternion(Vector3.UP, up)).scaled(Vector3.ONE * 1.4), hand.global_position - o * GLASS_IN - up * h * GRIP)
+	var life := avatar.life
+	if life == null:
+		return
+	var lips := _lips()
+	if s > 0.0 and lips != Vector3.ZERO:
+		# Where the mitten must be for the rim to sit on the lips, bottom raised.
+		var up_full := -to_bottom
+		var o_full := (out - up_full * out.dot(up_full)).normalized()
+		var origin := lips + fwd * RIM_OUT + to_bottom * h
+		life.sip_aim = origin + up_full * h * GRIP + o_full * GLASS_IN
+	else:
+		life.sip_aim = Vector3.ZERO
+
+
+## Glass at the lips: he misses half of it. It splashes around the mouth, drops stick to
+## his face and trickle down the chin before falling to the floor.
+func _dribble(s: float, delta: float) -> void:
+	if s < 0.8 or _glass.fill <= 0.01:
+		return
+	var lips := _lips()
+	if lips == Vector3.ZERO:
+		return
+	if _spill == null:
+		_spill = Spill.new()
+		world.add_child(_spill)
+		if _glass.drink != "":
+			_spill.set_color(Catalog.DRINKS[_glass.drink].color)
+	_spill.floor_y = global_position.y
+	_drip_t -= delta
+	if _drip_t > 0.0:
+		return
+	_drip_t = DRIP_EVERY * randf_range(0.6, 1.6)
+	var b := avatar.global_transform.basis
+	var fwd := b.z.normalized()
+	var side := b.x.normalized()
+	var at := lips + side * randf_range(-0.035, 0.035) + fwd * 0.012 + Vector3.UP * randf_range(-0.015, 0.01)
+	_spill.splash_face(_mouth(), at, fwd, side)
+
+
+func _exit_tree() -> void:
+	if _spill and is_instance_valid(_spill):
+		_spill.orphan = true
+
+
+var _mouth_socket: Node3D
+
+
+## Middle of the mouth in the world, or ZERO when the avatar has none.
+func _lips() -> Vector3:
+	var s := _mouth()
+	return s.global_position if s else Vector3.ZERO
+
+
+## A socket on the head bone at the middle of the mouth: it follows the head as it turns
+## and tips back (the mouth mesh is skinned, its own transform stays in the rest pose).
+func _mouth() -> Node3D:
+	if _mouth_socket and is_instance_valid(_mouth_socket):
+		return _mouth_socket
+	var life := avatar.life
+	if life == null or life.mouth == null:
+		return null
+	var sk := life.get_skeleton()
+	var hb := sk.find_bone("head")
+	if hb < 0:
+		return null
+	var m: MeshInstance3D = life.mouth
+	var rest_pt := sk.global_transform.affine_inverse() * (m.global_transform * m.get_aabb().get_center())
+	var att := BoneAttachment3D.new()
+	att.bone_name = "head"
+	sk.add_child(att)
+	_mouth_socket = Node3D.new()
+	_mouth_socket.position = sk.get_bone_global_rest(hb).affine_inverse() * rest_pt
+	att.add_child(_mouth_socket)
+	return _mouth_socket
+
+
 func _drink_tick(delta: float) -> void:
+	var s := _sip_amount(delta)
+	if avatar.life:
+		avatar.life.sip = s
 	if _glass and is_instance_valid(_glass):
-		# The hand swings with the walk; the glass stays upright.
-		var hand: Node3D = _glass.get_meta("hand")
-		_glass.global_transform = Transform3D(Basis().scaled(Vector3.ONE * 1.4), hand.global_position + Vector3(0, -0.1, 0))
+		_place_glass(s)
+		_dribble(s, delta)
 	if not arrived():
 		return
 	avatar.play("holding-right")
 	_sip_t -= delta
-	if _sip_t <= 0.0:
+	if _sip_t <= 0.0 and _sip_anim < 0.0:
 		_sip_t = randf_range(3.5, 6.0)
-		avatar.gesture("emote-yes", 0.7)
-		_sips = maxf(0.0, _sips - randf_range(0.12, 0.22))
+		_sip_anim = 0.0
+	if _sip_anim >= SIP_TIME * 0.5 and _sip_anim - delta < SIP_TIME * 0.5:
+		# Mouth on the rim: the level drops.
+		var gulp := minf(_sips, randf_range(0.12, 0.22))
+		_sips -= gulp
+		if _glass and Catalog.DRINKS.get(_glass.drink, {}).get("alcool", false):
+			drunk += gulp
 		if _glass:
 			_glass.set_fill(_sips)
 		if randf() < 0.12:
@@ -664,6 +857,9 @@ func _drop_glass() -> void:
 		var att: Node = (_glass.get_meta("hand") as Node).get_parent()
 		att.queue_free()
 	_glass = null
+	_sip_anim = -1.0
+	if avatar.life:
+		avatar.life.sip = 0.0
 
 
 func _drop_target(reason: String) -> void:
@@ -913,6 +1109,15 @@ func wake_up() -> void:
 	avatar.set_process(true)
 	avatar._current = ""
 	avatar.play("idle")
+	if _drunk_fall:
+		_drunk_fall = false
+		drunk = maxf(0.0, drunk - 0.6)
+		say("Ça va, ça va… hips !", Color(1, 1, 1))
+		if _state_before_fall in ["leave", "depart"]:
+			_leave()
+		else:
+			state = "choose"
+		return
 	say("Où suis-je ?", Color(0.8, 0.9, 1.0))
 	if not is_trouble and role == "client":
 		sat -= 20.0

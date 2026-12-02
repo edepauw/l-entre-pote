@@ -149,6 +149,8 @@ static func build(model: String) -> Node3D:
 			mi.get_parent().remove_child(mi)
 			mi.free()
 			continue
+		if String(mi.name).begins_with("arms__"):
+			mi.mesh = _short_sleeves(mi)
 		for i in mi.mesh.get_surface_count():
 			var src := mi.mesh.surface_get_material(i)
 			var slot_name := src.resource_name if src else ""
@@ -157,3 +159,51 @@ static func build(model: String) -> Node3D:
 		if String(mi.name) == alt_mouth:
 			mi.visible = false
 	return inst
+
+
+## How far the sleeve may run past the shoulder joint, inside the chest (skeleton units).
+const SLEEVE_STUB := 0.02
+static var _trimmed := {}
+
+
+## The kit arms run deep into the chest, hidden while they stick out. Hanging down they
+## turn about the shoulder and that hidden end comes up beside the neck: cut it short.
+static func _short_sleeves(mi: MeshInstance3D) -> Mesh:
+	var src := mi.mesh as ArrayMesh
+	if src == null or mi.skin == null:
+		return mi.mesh
+	if _trimmed.has(src):
+		return _trimmed[src]
+	var binds := {}   # skin bind index -> bind pose, for the two arms
+	for i in mi.skin.get_bind_count():
+		if String(mi.skin.get_bind_name(i)) in ["arm-left", "arm-right"]:
+			binds[i] = mi.skin.get_bind_pose(i)
+	var out := ArrayMesh.new()
+	for s in src.get_surface_count():
+		var arr := src.surface_get_arrays(s)
+		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var bones = arr[Mesh.ARRAY_BONES]
+		var weights = arr[Mesh.ARRAY_WEIGHTS]
+		if bones != null and verts.size() > 0:
+			var per: int = bones.size() / verts.size()
+			# Which way each arm points in its bone space: away from the chest.
+			var reach := {}
+			for v in verts.size():
+				var bi: int = bones[v * per]
+				if binds.has(bi) and weights[v * per] > 0.5:
+					reach[bi] = reach.get(bi, 0.0) + (binds[bi] * verts[v]).x
+			for v in verts.size():
+				var bi: int = bones[v * per]
+				if not (binds.has(bi) and weights[v * per] > 0.5):
+					continue
+				var p: Vector3 = binds[bi] * verts[v]
+				var out_x := signf(reach[bi])
+				if p.x * out_x < -SLEEVE_STUB:
+					p.x = -SLEEVE_STUB * out_x
+					verts[v] = binds[bi].affine_inverse() * p
+			arr[Mesh.ARRAY_VERTEX] = verts
+		out.add_surface_from_arrays(src.surface_get_primitive_type(s), arr, [], {}, src.surface_get_format(s) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
+		out.surface_set_material(s, src.surface_get_material(s))
+		out.surface_set_name(s, src.surface_get_name(s))
+	_trimmed[src] = out
+	return out
