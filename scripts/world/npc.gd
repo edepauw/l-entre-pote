@@ -37,8 +37,6 @@ var ko_timer := 0.0
 var victim: Npc
 var act := ""
 var trouble_cd := 0.0
-var _bubble: Label3D
-var _bubble_t := 0.0
 var _talk_t := 0.0
 var _stuck := 0.0
 var _last_pos := Vector3.ZERO
@@ -50,6 +48,7 @@ var mind: ClientMind
 var _mind_t := 0.0
 ## Icon of the most pressing need over a gauge; full and he goes home.
 var need_bubble: NeedBubble
+var _order_time := 1.0
 ## Bar-wide limit on thought bubbles, so the room doesn't turn into a comic strip.
 static var _last_thought_ms := -100000
 const THOUGHT_GAP_MS := 2500
@@ -74,11 +73,7 @@ func setup(w: World, model: String, nm: String, trouble := false) -> void:
 	add_child(cs)
 	avatar = Avatar.new()
 	add_child(avatar)
-	avatar.setup(model, nm, Color(1, 1, 1))
-	avatar.tag.font_size = 30
-	avatar.tag.visibility_range_end = 11.0
-	# Up close the name would fill the screen: you can see who it is anyway.
-	avatar.tag.visibility_range_begin = 3.2
+	avatar.setup(model)
 	agent = NavigationAgent3D.new()
 	agent.path_desired_distance = 0.45
 	agent.target_desired_distance = 0.35
@@ -86,26 +81,10 @@ func setup(w: World, model: String, nm: String, trouble := false) -> void:
 	agent.height = 1.8
 	agent.path_max_distance = 3.0
 	add_child(agent)
-	_bubble = Label3D.new()
-	_bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_bubble.no_depth_test = true
-	_bubble.font_size = 34
-	_bubble.outline_size = 10
-	_bubble.pixel_size = 0.005
-	# Grows upwards from above the name tag, so the two never overlap.
-	_bubble.position.y = 2.5
-	_bubble.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	_bubble.modulate = Color(1, 1, 1)
-	_bubble.visible = false
-	_bubble.width = 420
-	_bubble.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	add_child(_bubble)
 	if mind:
 		need_bubble = NeedBubble.new()
-		# Between the name tag and what he says, which moves up to make room.
-		need_bubble.position.y = 2.52
+		need_bubble.position.y = 2.25
 		add_child(need_bubble)
-		_bubble.position.y = 2.8
 	max_visits = randi_range(2, 4)
 	speed = randf_range(2.0, 2.6)
 	trouble_cd = randf_range(10.0, 22.0)
@@ -133,11 +112,8 @@ func level() -> int:
 	return clampi(int(floor((global_position.y + 0.8) / Structure.LEVEL_H)), 0, 2)
 
 
-func say(text: String, col := Color(1, 1, 1), dur := 2.8) -> void:
-	_bubble.text = text
-	_bubble.modulate = col
-	_bubble.visible = true
-	_bubble_t = dur
+func say(text: String, _col := Color(1, 1, 1), dur := 2.8) -> void:
+	# Nothing is written over heads: you just see his mouth move.
 	_talk_t = minf(dur, 0.5 + text.length() * 0.05)
 
 
@@ -158,10 +134,6 @@ func arrived() -> bool:
 func _physics_process(delta: float) -> void:
 	if world == null:
 		return
-	if _bubble_t > 0.0:
-		_bubble_t -= delta
-		if _bubble_t <= 0.0:
-			_bubble.visible = false
 	if ko or thrown:
 		_ko_tick(delta)
 		return
@@ -190,22 +162,33 @@ func _physics_process(delta: float) -> void:
 		velocity.y -= 18.0 * delta
 	move_and_slide()
 	var flat_v := Vector2(velocity.x, velocity.z)
+	# Real ground speed: pushing against the counter is not walking.
+	var moved := Vector2(global_position.x - _last_pos.x, global_position.z - _last_pos.z).length() / maxf(delta, 0.001)
+	flat_v = flat_v.limit_length(moved)
 	_update_life(flat_v.length())
 	if flat_v.length() > 0.2:
 		avatar.rotation.y = lerp_angle(avatar.rotation.y, atan2(velocity.x, velocity.z), minf(1.0, delta * 10.0))
 		avatar.locomote(flat_v.length())
-		if global_position.distance_to(_last_pos) < delta * 0.4:
+		_stuck = maxf(0.0, _stuck - delta)
+	else:
+		if v.length() > 0.1:
 			_stuck += delta
-		else:
-			_stuck = maxf(0.0, _stuck - delta)
-		if _stuck > 3.0:
-			_stuck = 0.0
-			global_position += Vector3(randf_range(-0.4, 0.4), 0.1, randf_range(-0.4, 0.4))
-			agent.target_position = _dest
-	elif _look != Vector3.ZERO:
+			if _stuck > 3.0:
+				_stuck = 0.0
+				global_position += Vector3(randf_range(-0.4, 0.4), 0.1, randf_range(-0.4, 0.4))
+				agent.target_position = _dest
+		# Stopped: never leave the walk cycle running (legs pedalling while he waits).
+		if avatar._current in ["walk", "sprint"]:
+			avatar.locomote(0.0)
+		if _look != Vector3.ZERO:
+			_face(delta)
+	_last_pos = global_position
+
+
+func _face(delta: float) -> void:
+	if true:
 		var to := _look - global_position
 		avatar.rotation.y = lerp_angle(avatar.rotation.y, atan2(to.x, to.z), minf(1.0, delta * 8.0))
-	_last_pos = global_position
 
 
 # ---------------------------------------------------------------- client brain
@@ -260,6 +243,9 @@ func _think(delta: float) -> void:
 				_end_defi()
 				return
 			_look = world.player.global_position + Vector3(0, 1.6, 0)
+			# He waves at the boss and points at the machine every few seconds.
+			if fmod(timer, 3.0) < 0.05:
+				avatar.gesture("interact-right" if randf() < 0.5 else "emote-yes", 0.9)
 			if timer <= 0.0:
 				say(["Dégonflé !", "Bon, t'as peur de perdre, c'est ça ?", "Pfff. Même pas cap'."][randi() % 3], Color(1, 0.75, 0.55), 2.5)
 				Game.add_reputation(-0.3)
@@ -304,7 +290,10 @@ func _mind_tick(delta: float) -> void:
 		activity = "play"
 	sat -= mind.tick(1.0, activity)
 	var shown := mind.shown()
-	need_bubble.show_need(shown, mind.urgency(shown))
+	if state == "commande" and order != "":
+		_show_order()
+	else:
+		need_bubble.show_need(shown, mind.urgency(shown))
 	if shown != "" and mind.full(shown) and not (state == "use" and _on_the_way_to(shown)):
 		# The gauge is full: he has had enough and goes home.
 		_think_aloud(shown, "none", true)
@@ -376,7 +365,7 @@ func _maybe_challenge() -> bool:
 	var sw := defi_machine.global_position + (global_position - defi_machine.global_position).normalized() * (maxf(defi_machine.size.x, defi_machine.size.y) * 0.5 + 0.7)
 	go_to(world.client_point(sw))
 	say("Hé patron ! Un défi au %s ? %s que je te bats !" % [defi_machine.data.name, Game.fmt(bet)], Color(1, 0.9, 0.5), 8.0)
-	Game.toast.emit("Défi : %s t'attend au %s (mise %s)" % [display_name, defi_machine.data.name, Game.fmt(bet)], Color(1, 0.85, 0.4))
+	Game.toast.emit("Un client te défie : %s, mise %s" % [defi_machine.data.name, Game.fmt(bet)], Color(1, 0.85, 0.4))
 	return true
 
 
@@ -496,7 +485,17 @@ func _order_drink() -> void:
 		text = "Pas de %s ? Bon… %s alors." % [Catalog.DRINKS[wish].name.trim_prefix("une "), d.name]
 		sat -= 3.0
 	timer = SERVE_PATIENCE * randf_range(0.85, 1.15)
-	say(text, (d.color as Color).lerp(Color.WHITE, 0.45), timer)
+	_order_time = timer
+	say(text, (d.color as Color).lerp(Color.WHITE, 0.45), 2.0)
+	_show_order()
+
+
+## The bubble shows a little glass of what he wants, over his patience running out.
+func _show_order() -> void:
+	if need_bubble == null or not Catalog.DRINKS.has(order):
+		return
+	var d: Dictionary = Catalog.DRINKS[order]
+	need_bubble.show_order(d.color, bool(d.get("foam", false)), 1.0 - clampf(timer / maxf(_order_time, 0.1), 0.0, 1.0))
 
 
 ## Served by Sophie: a decent glass, poured off-screen (still costs a glass and a demi).
@@ -796,9 +795,7 @@ func _reveal() -> void:
 	if revealed:
 		return
 	revealed = true
-	avatar.tag.modulate = UiTheme.BAD
-	avatar.tag.text = "⚠ " + display_name
-	avatar.tag.visibility_range_end = 40.0
+	avatar.gesture("attack-melee-right", 0.8)
 	say(Catalog.TROUBLE_LINES[randi() % Catalog.TROUBLE_LINES.size()], UiTheme.BAD)
 	world.trouble_started(self)
 
@@ -961,10 +958,10 @@ func hold_action(actor: Node) -> Dictionary:
 		return {"text": "Sortir %s" % display_name, "time": 0.9, "job": "trouble", "verb": "Expulsion"}
 	if state == "commande" and not ko and actor.has_method("carry_kind"):
 		var want: String = Catalog.DRINKS[order].name
-		var bar := Bar.of(world)
-		if bar and bar.ready_glass(order) >= 0:
-			return {"text": "Servir %s à %s" % [want, display_name], "time": 0.3, "job": "give", "verb": "Service"}
-		return {"text": "%s veut %s : tire-la à la tireuse, derrière le zinc" % [display_name, want], "time": 1.0, "job": "hint"}
+		var c: Dictionary = actor.carry
+		if c.get("kind", "") == "verre" and c.get("drink", "") != "":
+			return {"text": "Servir %s" % Catalog.DRINKS[c.drink].name, "time": 0.0, "job": "give", "verb": "Service"}
+		return {"text": "Il veut %s" % want, "time": 1.0, "job": "hint"}
 	if state == "commande" and not ko and r == "caisse":
 		return {"text": "Servir %s" % display_name, "time": 1.1, "job": "serve", "verb": "Service"}
 	if ko:
@@ -993,11 +990,14 @@ func hold_done(_actor: Node, action: Dictionary) -> void:
 		"serve":
 			serve()
 		"give":
-			var bar := Bar.of(world)
-			var i := bar.ready_glass(order) if bar else -1
-			if i >= 0:
-				state = "servi"
-				bar.serve(i, self)
+			var c: Dictionary = _actor.carry
+			if c.get("kind", "") == "verre" and c.get("drink", "") != "":
+				var info := {"drink": c.drink, "fill": float(c.get("fill", 0.9)), "quality": str(c.get("quality", "bien"))}
+				if c.drink != order:
+					avatar.gesture("emote-no", 1.0)
+				if receive(info):
+					_actor.carry = {}
+					Sfx.play_at("click", global_position + Vector3(0, 1.1, 0), 1.5, -10.0)
 		"wake":
 			Sfx.play_at("splat", global_position, 1.2)
 			ko_timer = 0.0

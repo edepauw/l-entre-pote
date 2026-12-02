@@ -2,8 +2,8 @@ class_name PhoneUI
 extends Control
 
 ## What the phone's screen shows (rendered in a SubViewport on the 3D phone).
-## Home screen with widgets and app icons, and the apps: Le Bon Coup (attractions & déco),
-## Brass'Express (kegs & glasses), Messages, Mes Sous (bank), Job & Potes, Avis.
+## Home screen with widgets and app icons, and the apps: Matériel (attractions & déco),
+## Boissons (kegs & glasses), Messages, Banque (bank), Embauche, Avis.
 
 const W := 450
 const H := 975
@@ -11,13 +11,13 @@ const TOP := 46            # status bar
 const BOTTOM := 34         # home indicator
 
 const APPS := [
-	["shop", "Le Bon Coup", Color(0.96, 0.42, 0.16)],
-	["brass", "Brass'Express", Color(0.98, 0.76, 0.12)],
+	["shop", "Matériel", Color(0.96, 0.42, 0.16)],
+	["brass", "Boissons", Color(0.98, 0.76, 0.12)],
 	["sms", "Messages", Color(0.2, 0.78, 0.35)],
-	["bank", "Mes Sous", Color(0.1, 0.45, 0.35)],
-	["jobs", "Job & Potes", Color(0.25, 0.55, 0.95)],
+	["bank", "Banque", Color(0.1, 0.45, 0.35)],
+	["jobs", "Embauche", Color(0.25, 0.55, 0.95)],
 	["avis", "Avis", Color(0.92, 0.25, 0.35)],
-	["travaux", "Gros Bras", Color(0.35, 0.36, 0.42)],
+	["travaux", "Travaux", Color(0.35, 0.36, 0.42)],
 ]
 
 var phone: Node
@@ -131,6 +131,10 @@ static func font(bold := false) -> Font:
 
 
 static func lbl(text: String, sz: int, col: Color, bold := false, wrap := false) -> Label:
+	# Never tiny, never faint: the phone is read from arm's length in a dark bar.
+	sz = maxi(sz, 16)
+	if col.get_luminance() > 0.42 and col.get_luminance() < 0.75 and col.s < 0.25:
+		col = col.darkened(0.3)
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_override("font", font(bold))
@@ -176,21 +180,12 @@ func _draw_wallpaper(c: Control) -> void:
 	if app != "home":
 		c.draw_rect(Rect2(0, 0, W, H), Color(0.95, 0.95, 0.96))
 		return
-	# Sunset over the hangar: our own wallpaper.
-	var steps := 24
+	# A plain dark wallpaper (like a real phone in a bar): soft light from the top, no
+	# illustration competing with the icons and the widget.
+	var steps := 18
 	for i in steps:
 		var t := float(i) / steps
-		var col := Color(0.32, 0.2, 0.55).lerp(Color(1.0, 0.55, 0.3), t)
-		c.draw_rect(Rect2(0, H * t, W, H / float(steps) + 1), col)
-	c.draw_circle(Vector2(W * 0.68, H * 0.6), 120, Color(1.0, 0.82, 0.45, 0.9))
-	c.draw_circle(Vector2(W * 0.68, H * 0.6), 150, Color(1.0, 0.82, 0.45, 0.18))
-	var hangar := PackedVector2Array([Vector2(0, H * 0.74), Vector2(W * 0.18, H * 0.66), Vector2(W * 0.62, H * 0.66), Vector2(W * 0.8, H * 0.74), Vector2(W, H * 0.74), Vector2(W, H), Vector2(0, H)])
-	c.draw_colored_polygon(hangar, Color(0.14, 0.1, 0.2))
-	for i in 5:
-		c.draw_rect(Rect2(W * 0.22 + i * 48, H * 0.7, 30, 16), Color(1.0, 0.8, 0.4, 0.85))
-	for i in 18:
-		var p := Vector2(fmod(i * 97.0, W), fmod(i * 53.0, H * 0.35) + 60)
-		c.draw_circle(p, 1.6, Color(1, 1, 1, 0.6))
+		c.draw_rect(Rect2(0, H * t, W, H / float(steps) + 1), Color(0.15, 0.14, 0.13).lerp(Color(0.06, 0.06, 0.07), t))
 
 
 func _draw_status(c: Control) -> void:
@@ -442,33 +437,27 @@ func _row(parent: Control, sep := 12) -> HBoxContainer:
 	return h
 
 
-func _thumb(id: String, it: Dictionary) -> Control:
-	var col := avatar_color(id)
-	var name: String = it.get("name", id)
-	var kind: String = it.get("kind", "")
-	var p := Painter.new(func(c: Control) -> void:
-		var r := Rect2(Vector2.ZERO, c.size)
-		c.draw_style_box(flat(col.lightened(0.55), 14, 0), r)
-		c.draw_style_box(flat(col, 40, 0), Rect2(r.get_center() - Vector2(28, 28), Vector2(56, 56)))
-		var words := name.replace("L'", "").replace("Le ", "").replace("La ", "").split(" ", false)
-		var ini := ""
-		for wd in words:
-			if ini.length() < 2 and wd.length() > 2:
-				ini += wd.substr(0, 1).to_upper()
-		c.draw_string(font(true), Vector2(0, r.get_center().y + 11), ini, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 30, Color.WHITE)
-		if kind == "attraction":
-			c.draw_colored_polygon(star(r.position + Vector2(r.size.x - 14, 14), 10, 4.5), Color(1.0, 0.75, 0.1)))
-	p.custom_minimum_size = Vector2(96, 96)
-	return p
+## The item itself, a little 3D picture of the real model on a plain tile.
+func _thumb(id: String, _it: Dictionary) -> Control:
+	var tile := PanelContainer.new()
+	tile.add_theme_stylebox_override("panel", flat(Color(0.94, 0.93, 0.9), 10, 2))
+	tile.custom_minimum_size = Vector2(96, 96)
+	var tr := TextureRect.new()
+	tr.texture = Thumbs.texture(Catalog.base_id(id), phone)
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.custom_minimum_size = Vector2(92, 92)
+	tile.add_child(tr)
+	return tile
 
 
-# ---------------------------------------------------------------- Le Bon Coup
+# ---------------------------------------------------------------- Matériel
 
 ## Three tabs: today's second-hand listings (cheap, risky, haggle), the new catalogue
 ## (dear, reliable, always there), and your own machines to sell.
 func _shop() -> void:
 	var orange := Color(0.96, 0.42, 0.16)
-	var v := _frame("Le Bon Coup", orange, Color.WHITE, "Livraison devant le hangar demain à 16 h")
+	var v := _frame("Matériel", orange, Color.WHITE, "Livraison devant le hangar demain à 16 h")
 	var tr := Game.trend_item()
 	if tr != "":
 		var tc := _card(v, Color(1.0, 0.93, 0.82))
@@ -561,7 +550,7 @@ func _shop_used(v: VBoxContainer) -> void:
 
 
 func _shop_new(v: VBoxContainer) -> void:
-	v.add_child(lbl("Le Bon Coup Pro : du neuf, garanti, toujours en stock. Plus cher, mais ça s'use lentement.", 16, Color(0.35, 0.35, 0.38), false, true))
+	v.add_child(lbl("Matériel neuf : du neuf, garanti, toujours en stock. Plus cher, mais ça s'use lentement.", 16, Color(0.35, 0.35, 0.38), false, true))
 	var ids := []
 	for id in Catalog.ITEMS:
 		var it: Dictionary = Catalog.ITEMS[id]
@@ -641,10 +630,10 @@ func _shop_sell(v: VBoxContainer) -> void:
 		v.add_child(lbl("Rien à revendre pour l'instant.", 17, Color(0.45, 0.45, 0.48)))
 
 
-# ---------------------------------------------------------------- Brass'Express
+# ---------------------------------------------------------------- Boissons
 
 func _brass() -> void:
-	var v := _frame("Brass'Express", Color(0.25, 0.14, 0.06), Color(1.0, 0.8, 0.2), "Le grossiste qui livre même les hangars")
+	var v := _frame("Boissons", Color(0.25, 0.14, 0.06), Color(1.0, 0.8, 0.2), "Fûts et verres, livrés devant la porte")
 	v.add_child(lbl("Commande avant 2 h, livré demain à 16 h devant ta porte. Fûts de 30 demis.", 17, Color(0.35, 0.3, 0.25), false, true))
 	for id in ["fut_blonde", "fut_ambree", "fut_limonade", "verres"]:
 		var it: Dictionary = Catalog.ITEMS[id]
@@ -713,7 +702,7 @@ func _sms() -> void:
 	var v := _frame("Messages", Color(0.2, 0.78, 0.35))
 	var list := _contacts()
 	if list.is_empty():
-		v.add_child(lbl("Aucun message. Même ta mère t'a oublié.", 19, Color(0.45, 0.45, 0.48), false, true))
+		v.add_child(lbl("Aucun message.", 19, Color(0.45, 0.45, 0.48), false, true))
 	for m in list:
 		var from: String = m.from
 		var unread := Game.messages.any(func(x: Dictionary) -> bool: return x.from == from and not x.read)
@@ -788,10 +777,10 @@ func _thread() -> void:
 		h.add_child(bub)
 
 
-# ---------------------------------------------------------------- Mes Sous
+# ---------------------------------------------------------------- Banque
 
 func _bank() -> void:
-	var v := _frame("Mes Sous", Color(0.1, 0.45, 0.35), Color.WHITE, "Banque Agricolo · compte pro")
+	var v := _frame("Banque", Color(0.1, 0.45, 0.35), Color.WHITE, "Banque · compte pro")
 	var card := Painter.new(func(c: Control) -> void:
 		var r := Rect2(Vector2.ZERO, c.size)
 		var steps := 20
@@ -837,10 +826,10 @@ func _bank() -> void:
 		h.add_child(lbl(("+" if amt > 0 else "") + Game.fmt(amt), 19, Color(0.1, 0.55, 0.3) if amt > 0 else Color(0.8, 0.25, 0.2), true))
 
 
-# ---------------------------------------------------------------- Job & Potes
+# ---------------------------------------------------------------- Embauche
 
 func _jobs() -> void:
-	var v := _frame("Job & Potes", Color(0.25, 0.55, 0.95), Color.WHITE, "Payés chaque nuit, arrivent le lendemain")
+	var v := _frame("Embauche", Color(0.25, 0.55, 0.95), Color.WHITE, "Payés chaque nuit, arrivent le lendemain")
 	for sid in Catalog.STAFF:
 		var s: Dictionary = Catalog.STAFF[sid]
 		var locked: bool = s.level > Game.level
@@ -930,9 +919,9 @@ func _avis() -> void:
 			gc.add_child(rowp)
 		var tips := {"deco": "un coup de papier peint et un vrai sol ([B] puis Sols / Papier peint), des plantes, des lampes",
 			"proprete": "ramasser les verres, laver à la plonge, nettoyer les flaques (ou embaucher Serge)",
-			"amusement": "plus de jeux et de machines sur Le Bon Coup",
+			"amusement": "plus de jeux et de machines sur Matériel",
 			"service": "servir vite au comptoir et ne jamais tomber à court de fût",
-			"confort": "des toilettes propres et de quoi grignoter (Le Bon Coup)"}
+			"confort": "des toilettes propres et de quoi grignoter (Matériel)"}
 		gc.add_child(lbl("À améliorer : %s." % tips[worst], 16, Color(0.75, 0.25, 0.2), false, true))
 		v.add_child(lbl("Plus ton rang monte, plus les clients deviennent exigeants.", 15, Color(0.45, 0.45, 0.48), false, true))
 	var rank := _card(v)
@@ -971,10 +960,10 @@ func _avis() -> void:
 		c.add_child(lbl("Jour %d" % r.day, 15, Color(0.55, 0.55, 0.58)))
 
 
-# ---------------------------------------------------------------- Les Gros Bras (extensions)
+# ---------------------------------------------------------------- Travaux (extensions)
 
 func _travaux() -> void:
-	var v := _frame("Les Gros Bras", Color(0.35, 0.36, 0.42), Color(1.0, 0.8, 0.15), "Déblayage, démolition, agrandissement")
+	var v := _frame("Travaux", Color(0.35, 0.36, 0.42), Color(1.0, 0.8, 0.15), "Déblayage, démolition, agrandissement")
 	v.add_child(lbl("On vide une zone du hangar et on abat la cloison pendant la nuit. Le lendemain, c'est ta salle.", 17, Color(0.3, 0.3, 0.33), false, true))
 	# Ceiling height: a little side view of a pote under each height.
 	var cc := _card(v)

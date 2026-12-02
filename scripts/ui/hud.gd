@@ -19,7 +19,6 @@ var _toasts: VBoxContainer
 var _notif: Control
 var _notif_t := 0.0
 var _postit: PostIt
-var _keys: KeysView
 var _build_bar: PanelContainer
 var _build_info: Label
 var _build_tools: HBoxContainer
@@ -74,9 +73,6 @@ func _ready() -> void:
 	add_child(_toasts)
 	_postit = PostIt.new()
 	add_child(_postit)
-	_keys = KeysView.new()
-	_keys.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(_keys)
 	_notif = Control.new()
 	_notif.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_notif.visible = false
@@ -102,17 +98,16 @@ func _build_ui() -> void:
 	_level_label = UiTheme.label("", 18, UiTheme.CREAM)
 	head.add_child(_level_label)
 	var close := Button.new()
-	close.text = "Fermer [B]"
+	close.text = "Fermer"
 	close.pressed.connect(func() -> void: world.builder.close())
 	head.add_child(close)
 	_build_tools = HBoxContainer.new()
 	_build_tools.add_theme_constant_override("separation", 6)
 	v.add_child(_build_tools)
-	var keys := ["1", "2", "3", "4", "5", "6", "7", "8", "X"]
 	for i in BuildMode.TOOLS.size():
 		var t: Array = BuildMode.TOOLS[i]
 		var b := Button.new()
-		b.text = "%s  %s" % [keys[i], t[0]]
+		b.text = t[0]
 		b.focus_mode = Control.FOCUS_NONE
 		b.toggle_mode = true
 		b.set_meta("tool", t[1])
@@ -177,7 +172,7 @@ func _refresh_build() -> void:
 		return
 	var b := world.builder
 	_build_bar.visible = b.mode == "build"
-	_level_label.text = "Vise au réticule · clic gauche (glisser) : construire · [Alt] maintenu : souris libre"
+	_level_label.text = ""
 	for c in _build_tools.get_children():
 		var tm: String = c.get_meta("tool")
 		(c as Button).button_pressed = (b.tool == tm or b.tool.begins_with(tm + ":")) and b.placing == ""
@@ -264,8 +259,6 @@ func _process(delta: float) -> void:
 	_top.queue_redraw()
 	_update_prompt()
 	_update_hint()
-	_keys.visible = Game.tutorial_step < 6 and not _build_bar.visible and not phone_open() and not is_instance_valid(minigame)
-	_keys.queue_redraw()
 	if _notif_t > 0.0:
 		_notif_t -= delta
 		var k := clampf(minf(_notif_t, 4.6 - _notif_t) * 4.0, 0.0, 1.0)
@@ -295,7 +288,7 @@ func _update_prompt() -> void:
 	_prompt_key = ""
 	_prompt_bad = false
 	if is_instance_valid(minigame):
-		_prompt_text = minigame.hint() if minigame.phase == "play" else ""
+		_prompt_text = minigame.hint() if minigame.phase == "intro" or (minigame.phase == "play" and minigame.t < 6.0) else ""
 	elif world.builder.placing != "" and not _build_bar.visible:
 		_prompt_text = world.builder.info
 		_prompt_bad = not world.builder.info_ok
@@ -316,11 +309,11 @@ func _update_prompt() -> void:
 func _update_hint() -> void:
 	var t := ""
 	match Game.tutorial_step:
-		0: t = "Un colis t'attend devant la porte, dehors. Vise-le et maintiens [E] pour le déballer."
-		1: t = "Vise un endroit libre : clic gauche pour poser la machine, molette pour la tourner."
-		2: t = "Prêt ? Tourne la pancarte « OUVERT » à droite de la porte (maintiens [E])."
-		3: t = "Un client au comptoir ? Derrière le zinc, tire le levier de sa bière [E] et lâche au trait blanc. Puis vise-le et [E] pour lui glisser le verre. Lave les verres vides à la plonge."
-		4: t = "Sors ton téléphone [Tab] : Brass'Express pour les fûts, Le Bon Coup pour les machines, Les Gros Bras pour agrandir."
+		0: t = "[Z][Q][S][D] pour marcher, la souris pour regarder, [E] pour agir. Le bar est vide : sors ton téléphone [Tab] et commande un comptoir et un fût."
+		1: t = "Tes colis arrivent devant la porte. Vise-les et [E] pour les déballer, puis [Clic gauche] pour poser, [Molette] pour tourner."
+		2: t = "Prêt ? Tourne la pancarte « OUVERT » à droite de la porte avec [E]."
+		3: t = "Un client attend au comptoir ? [E] sur le tapis pour prendre un verre propre, maintiens [E] sur le bon robinet et lâche au trait blanc, puis [E] sur le client pour le servir."
+		4: t = "Ramasse les verres vides un par un avec [E] et lave-les à la plonge. Les fûts se commandent sur le téléphone [Tab]."
 		5: t = "[B] pour construire : sols, murs, escaliers. Les colis déballés vont dans la réserve."
 	_postit.text = t
 	_postit.visible = t != "" and not phone_open() and _report == null and not is_instance_valid(minigame)
@@ -374,7 +367,6 @@ func _on_message(m: Dictionary) -> void:
 	var who := PhoneUI.lbl(m.from, 17, Color(0.1, 0.1, 0.12), true)
 	who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(who)
-	top.add_child(PhoneUI.lbl("[Tab] lire", 14, Color(0.5, 0.5, 0.53)))
 	var t := PhoneUI.lbl(m.text, 15, Color(0.25, 0.25, 0.28), false, true)
 	t.custom_minimum_size = Vector2(330, 0)
 	t.max_lines_visible = 3
@@ -422,7 +414,7 @@ func show_report(r: Dictionary) -> void:
 	_receipt_row(v, "Salaires", ("-" if Game.salaries() > 0 else "") + Game.fmt(Game.salaries()), ink)
 	_receipt_row(v, "Reste dans les caisses", Game.fmt(_cash_left()), ink)
 	_receipt_line(v, "=".repeat(40), 20, ink)
-	_receipt_row(v, "RÉPUTATION", "%+.0f" % r.rep, Color(0.1, 0.5, 0.25) if r.rep >= 0 else Color(0.75, 0.15, 0.1))
+	_receipt_row(v, "RÉPUTATION", ("0" if absf(r.rep) < 0.5 else "%+.0f" % r.rep), Color(0.1, 0.5, 0.25) if r.rep >= 0 else Color(0.75, 0.15, 0.1))
 	var quip := Label.new()
 	quip.text = _quip(r)
 	quip.add_theme_font_override("font", hand_font())
@@ -478,14 +470,14 @@ func _cash_left() -> int:
 
 func _quip(r: Dictionary) -> String:
 	if r.clients == 0:
-		return "Pas un chat ce soir. Même le chat n'est pas venu. Pense à tourner la pancarte !"
+		return "Aucun client ce soir : la pancarte est-elle restée sur FERMÉ ?"
 	if r.fights >= 3:
-		return "Une soirée « coup de poing » au sens propre. Un videur, peut-être ?"
+		return "Beaucoup de bagarres : un agent de sécurité aiderait."
 	if r.angry > r.happy:
-		return "Les clients sont repartis grognons. Bière à sec, verres sales, machines en panne ? Ça se soigne."
+		return "Plus de mécontents que de contents : regarde leurs plaintes dans les avis."
 	if r.income > 400:
-		return "La caisse chante, le hangar vibre. Tu deviens une institution du quartier."
-	return "Une bonne petite soirée. Les habitués commencent à causer de toi au marché."
+		return "Très bonne recette."
+	return "Soirée correcte."
 
 
 func reset_report() -> void:
@@ -502,7 +494,8 @@ static func draw_key(c: CanvasItem, r: Rect2, key: String) -> void:
 
 # ---------------------------------------------------------------- drawn widgets
 
-## Money pill with a coin, clock sign with the open lamp, reputation stars.
+## Money pill with a coin and reputation stars. The time and whether the bar is open
+## live on the phone and on the door sign, not on screen.
 class HudTop extends Control:
 	var money := 0
 	var phone_out := false
@@ -525,26 +518,6 @@ class HudTop extends Control:
 		draw_string(nf, Vector2(34, 106), "JOUR %d" % Game.day, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 1, 0.8))
 		if phone_out:
 			return
-		# Clock sign, centred.
-		var cw := 260.0
-		var cr := Rect2(vs.x * 0.5 - cw * 0.5, 16, cw, 72)
-		draw_style_box(PhoneUI.flat(ink, 18, 0), cr)
-		var night := Game.night_progress()
-		var sun := cr.position + Vector2(34, 36)
-		if night < 0.35:
-			draw_circle(sun, 13, Color(1.0, 0.8, 0.3))
-		else:
-			draw_circle(sun, 13, Color(0.92, 0.92, 1.0))
-			draw_circle(sun + Vector2(6, -4), 11, Color(0.08, 0.08, 0.1))
-		draw_string(nf, cr.position + Vector2(58, 50), Game.clock_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, 38, UiTheme.CREAM)
-		var lamp := Color(0.35, 0.95, 0.45) if Game.is_open else Color(1.0, 0.35, 0.3)
-		var lp := cr.position + Vector2(cw - 46, 28)
-		draw_circle(lp, 14, Color(lamp, 0.25))
-		draw_circle(lp, 7, lamp)
-		draw_string(df, cr.position + Vector2(cw - 90, 58), "OUVERT" if Game.is_open else "FERMÉ", HORIZONTAL_ALIGNMENT_CENTER, 88, 13, lamp)
-		var bar := Rect2(cr.position.x + 20, cr.end.y - 9, cw - 40, 4)
-		draw_rect(bar, Color(1, 1, 1, 0.15))
-		draw_rect(Rect2(bar.position, Vector2(bar.size.x * night, bar.size.y)), UiTheme.ACCENT)
 		# Reputation: rank name and stars (the next one fills up).
 		var n := Catalog.LEVELS.size()
 		var rw := maxf(250.0, 44.0 + n * 30.0)
@@ -578,13 +551,32 @@ class PostIt extends Control:
 		var f := Hud.hand_font()
 		var lines := Hud.wrap(f, text, 17, size.x - 36)
 		var h := 30.0 + lines.size() * 27.0
+		size.y = h
 		var r := Rect2(0, 0, size.x, h)
 		draw_rect(Rect2(r.position + Vector2(5, 6), r.size), Color(0, 0, 0, 0.25))
 		draw_rect(r, Color(1.0, 0.93, 0.45))
 		draw_rect(Rect2(0, h - 10, size.x, 10), Color(0.95, 0.86, 0.38))
 		draw_rect(Rect2(size.x * 0.5 - 45, -10, 90, 22), Color(1, 1, 1, 0.55))
+		var ink := Color(0.18, 0.2, 0.35)
+		var key_col := Color(0.1, 0.38, 0.9)
 		for i in lines.size():
-			draw_string(f, Vector2(18, 34 + i * 27), lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(0.18, 0.2, 0.35))
+			# Keys written [like this] stand out in blue, without the brackets.
+			var x := 18.0
+			var y := 34.0 + i * 27.0
+			var line: String = lines[i]
+			var re := RegEx.create_from_string("\\[([^\\]]+)\\]")
+			var at := 0
+			for m in re.search_all(line):
+				var before := line.substr(at, m.get_start() - at)
+				draw_string(f, Vector2(x, y), before, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, ink)
+				x += f.get_string_size(before, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
+				var k := m.get_string(1)
+				draw_string(f, Vector2(x, y), k, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, key_col)
+				var kw := f.get_string_size(k, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
+				draw_line(Vector2(x, y + 4), Vector2(x + kw, y + 4), Color(key_col, 0.5), 1.5)
+				x += kw
+				at = m.get_end()
+			draw_string(f, Vector2(x, y), line.substr(at), HORIZONTAL_ALIGNMENT_LEFT, -1, 17, ink)
 
 
 static func wrap(f: Font, t: String, sz: int, w: float) -> Array:
@@ -629,28 +621,6 @@ class PromptView extends Control:
 		if hud._prompt_bad:
 			col = UiTheme.BAD
 		draw_string(f, Vector2(x, pos.y + 35), t, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, col)
-
-
-## Controls reminder for the first evenings, as keycaps.
-class KeysView extends Control:
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	func _draw() -> void:
-		var items := [["ZQSD", "marcher"], ["E", "agir"], ["Tab", "téléphone"], ["B", "construire"], ["Alt", "souris"]]
-		var f := UiTheme.body_font()
-		var x := 24.0
-		var y := size.y - 52
-		var total := 0.0
-		for it in items:
-			total += maxf(40.0, f.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 22) + 8 + f.get_string_size(it[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 22
-		draw_style_box(PhoneUI.flat(Color(0.06, 0.06, 0.08, 0.6), 24, 0), Rect2(x - 10, y - 8, total, 54))
-		for it in items:
-			var kw := maxf(40.0, f.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 22)
-			Hud.draw_key(self, Rect2(x, y, kw, 34), it[0])
-			x += kw + 8
-			draw_string(f, Vector2(x, y + 24), it[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(1, 1, 1, 0.9))
-			x += f.get_string_size(it[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 22
 
 
 class Gauge extends Control:

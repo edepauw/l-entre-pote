@@ -27,6 +27,18 @@ static func put_down(world: World, hand: Vector3, feet: Vector3) -> DirtyGlass:
 		if d < best:
 			best = d
 			pos = Vector3(on.x, top, on.z)
+	# Never on top of another glass: step aside until there is room.
+	var others: Array = world.get_tree().get_nodes_in_group("dirty_glass")
+	for k in 12:
+		var clash := false
+		for o in others:
+			if Vector2(o.position.x - pos.x, o.position.z - pos.z).length() < 0.15 and absf(o.position.y - pos.y) < 0.3:
+				clash = true
+				break
+		if not clash:
+			break
+		var a := k * 2.4
+		pos += Vector3(cos(a), 0, sin(a)) * 0.13
 	dg.position = pos
 	world.mess_root.add_child(dg)
 	return dg
@@ -38,7 +50,7 @@ func _ready() -> void:
 	glass.set_dirty()
 	glass.rotation.y = randf() * TAU
 	add_child(glass)
-	add_to_group("holdable")
+	# Only in "dirty_glass": the boss must aim at each glass, not vaguely at the table.
 	add_to_group("dirty_glass")
 
 

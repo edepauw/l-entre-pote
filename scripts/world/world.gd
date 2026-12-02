@@ -98,6 +98,7 @@ func build_world(load_save: bool) -> void:
 	builder.world = self
 	add_child(builder)
 	_spawn_day_things()
+	Game.parcel_arrived.connect(_on_parcel_arrived)
 	_update_daylight()
 	request_bake()
 	await get_tree().process_frame
@@ -382,15 +383,10 @@ func _street() -> void:
 const BAR_START := Vector3(-6.5, 0, 7.7)
 
 
-## What the boss finds the first day, in a small room by the door: the bar facing the
-## entrance, two standing tables, and the previous owner's boxes. Everything else is to buy.
+## What the boss finds the first day: an empty room. He orders the counter and a keg on
+## his phone (delivered at once the first day) and builds the bar himself.
 func _starter_layout() -> void:
 	structure.rebuild()
-	place_item("etagere", BAR_START + Vector3(0, 0, -1.75), 0.0, 0)
-	place_item("comptoir", BAR_START, 0.0, 0)
-	place_item("mange_debout", Vector3(-3.6, 0, 9.6), 0.0, 0)
-	place_item("mange_debout", Vector3(-9.4, 0, 10.6), 0.0, 0)
-	place_item("cartons", Vector3(-3.5, 0, 6.6), 0.3, 0)
 
 
 func _load_layout(d: Dictionary) -> void:
@@ -446,11 +442,7 @@ func _spawn_day_things() -> void:
 	if Game.deliveries.size() > 0 and Game.day > 1:
 		Game.notify("Le livreur", "%d colis déposé%s devant le hangar. J'ai sonné, personne. Bonne journée !" % [Game.deliveries.size(), "s" if Game.deliveries.size() > 1 else ""])
 	for id in Game.deliveries:
-		var pc := Parcel.create(id)
-		pc.position = Vector3(DOOR_X + ((i % 3) - 1) * 1.3, 0, HALF_Z + 1.7 + (i / 3) * 1.5)
-		pc.rotation.y = _rng.randf_range(-0.3, 0.3)
-		pc.unpacked.connect(_on_unpacked.bind(pc))
-		parcel_root.add_child(pc)
+		_drop_parcel(id, i)
 		i += 1
 	for s in get_tree().get_nodes_in_group("staff"):
 		s.queue_free()
@@ -466,20 +458,31 @@ func _spawn_day_things() -> void:
 	_ending = false
 
 
+func _drop_parcel(id: String, i: int) -> void:
+	var pc := Parcel.create(id)
+	pc.position = Vector3(DOOR_X + ((i % 3) - 1) * 1.3, 0, HALF_Z + 1.7 + (i / 3) * 1.5)
+	pc.rotation.y = _rng.randf_range(-0.3, 0.3)
+	pc.unpacked.connect(_on_unpacked.bind(pc))
+	parcel_root.add_child(pc)
+
+
+func _on_parcel_arrived(id: String) -> void:
+	_drop_parcel(id, parcel_root.get_child_count())
+	Sfx.play("door", 1.2, -6.0)
+
+
 func _on_unpacked(item_id: String, _at: Vector3, pc: Parcel) -> void:
 	Game.deliveries.erase(item_id)
 	var it := Catalog.item(item_id)
 	if it.get("kind", "") == "boisson":
 		if it.has("drink"):
 			player.carry = {"kind": "fut", "drink": it.drink, "full": true}
-			Game.toast.emit("Fût de %s sur l'épaule : va le brancher sous le comptoir." % it.drink, UiTheme.CREAM)
 		else:
 			Game.glasses_total += int(it.get("glasses", 6))
 			Game.glasses_clean += int(it.get("glasses", 6))
 			var bar := Bar.of(self)
 			if bar:
 				bar.refresh()
-			Game.toast.emit("+%d verres propres sur le tapis du bar." % int(it.get("glasses", 6)), UiTheme.GOOD)
 		return
 	Game.stock.append(item_id)
 	if Game.tutorial_step == 0:
@@ -489,7 +492,7 @@ func _on_unpacked(item_id: String, _at: Vector3, pc: Parcel) -> void:
 
 func toggle_open() -> void:
 	if not Game.is_open and Game.minutes >= Game.LAST_CALL:
-		Game.toast.emit("Il est trop tard pour ouvrir !", UiTheme.BAD)
+		Game.toast.emit("Trop tard pour ouvrir", UiTheme.BAD)
 		return
 	Game.set_open(not Game.is_open)
 	if Game.is_open:
@@ -520,7 +523,7 @@ func _process(delta: float) -> void:
 	if Game.is_open and Game.minutes >= Game.LAST_CALL:
 		Game.set_open(false)
 		_refresh_sign()
-		Game.toast.emit("2 h du matin : fermeture obligatoire !", UiTheme.GOLD)
+		Game.toast.emit("2 h du matin : fermeture", UiTheme.GOLD)
 	_update_daylight()
 	if Game.is_open:
 		_spawn_t -= dt
@@ -792,8 +795,7 @@ func _build_run(d: int, line: int, p0: int, p1: int, closed: Array) -> void:
 	if not outer:
 		var cap := Vector3(length + 0.08, 0.12, t + 0.08) if along_x else Vector3(t + 0.08, 0.12, length + 0.08)
 		Geo.box(zone_walls, cap, Vector3(mid.x, wall_h() + 0.06, mid.y), Geo.std(Color(0.55, 0.5, 0.48), 0.8))
-	if not zone.is_empty() and length >= 5.0:
-		_poster(a, b, n, zone)
+	# Expansions are bought on the phone (Travaux); no poster on the bar's walls.
 
 
 ## The ceiling over the open room: dark wooden slats merged into rectangles, with bare
@@ -908,49 +910,6 @@ func _wall_piece(a: Vector2, b: Vector2, n: Vector2, t: float, outer: bool, fin:
 		var mi := Geo.box(zone_walls, size, Vector3(mid.x, sp[0] + h * 0.5, mid.y), mat, true)
 		var body := mi.get_child(0)
 		body.set_meta("wall_run", run)
-
-
-## Lit poster on a partition: what's behind, and how to get it.
-func _poster(a: Vector2, b: Vector2, n: Vector2, z: Dictionary) -> void:
-	var length := a.distance_to(b)
-	var best := 0.5
-	var best_d := -INF
-	var margin := 2.4 / length
-	for k in 17:
-		var t_try := lerpf(margin, 1.0 - margin, k / 16.0)
-		var p: Vector2 = a.lerp(b, t_try)
-		var dd := 99.0 - absf(t_try - 0.5)
-		for it in placed_root.get_children():
-			if it is Placeable:
-				dd = minf(dd, Vector2(it.global_position.x, it.global_position.z).distance_to(p) - maxf(it.size.x, it.size.y) * 0.5)
-		if dd > best_d:
-			best_d = dd
-			best = t_try
-	var at: Vector2 = a.lerp(b, best)
-	var poster := Node3D.new()
-	poster.position = Vector3(at.x + n.x * 0.02, minf(0.0, wall_h() - 3.75), at.y + n.y * 0.02)
-	poster.rotation.y = atan2(n.x, n.y)
-	zone_walls.add_child(poster)
-	var planned: bool = Game.works.has(z.id)
-	Geo.box(poster, Vector3(4.0, 2.1, 0.04), Vector3(0, 2.3, 0.02), Geo.std(Color(0.97, 0.95, 0.88) if not planned else Color(1.0, 0.85, 0.4)))
-	Geo.box(poster, Vector3(4.0, 0.46, 0.05), Vector3(0, 3.12, 0.03), Geo.std(Color(0.9, 0.3, 0.2)))
-	var head := Geo.label(poster, "CHANTIER CETTE NUIT" if planned else "AGRANDISSEMENT POSSIBLE", Vector3(0, 3.12, 0.07), 40, Color.WHITE, 0.0, 0)
-	head.pixel_size = 0.005
-	var title := Geo.label(poster, str(z.name), Vector3(0, 2.6, 0.06), 56, Color(0.15, 0.12, 0.1), 0.0, 0)
-	title.pixel_size = 0.0045
-	var sub := Geo.label(poster, "%d m²  ·  %s" % [int(z.rect.get_area()), Game.fmt(int(z.cost))], Vector3(0, 2.12, 0.06), 48, Color(0.6, 0.3, 0.05), 0.0, 0)
-	sub.pixel_size = 0.0045
-	var how := Geo.label(poster, "Appli « Les Gros Bras » sur ton téléphone", Vector3(0, 1.62, 0.06), 40, Color(0.2, 0.35, 0.7), 0.0, 0)
-	how.pixel_size = 0.0036
-	var lamp := Props.kenney("furniture/lampWall", 2.4)
-	lamp.position = Vector3(0, 3.55, 0.05)
-	poster.add_child(lamp)
-	var light := OmniLight3D.new()
-	light.position = Vector3(0, 3.4, 0.7)
-	light.light_color = Color(1.0, 0.85, 0.65)
-	light.light_energy = 1.4
-	light.omni_range = 4.5
-	poster.add_child(light)
 
 
 ## Covers a whole wall with a wallpaper. Returns false when there is nothing to do or no money.
@@ -1086,7 +1045,7 @@ func answers(need: String) -> bool:
 	return false
 
 
-## Sells a placed item back on Le Bon Coup (worth less when worn).
+## Sells a placed item back on Matériel (worth less when worn).
 func resale_value(p: Placeable) -> int:
 	var price := int(p.data.get("price", 0))
 	return maxi(0, int(round(price * 0.45 * (1.0 - p.wear / 140.0) / 5.0)) * 5)
@@ -1170,7 +1129,7 @@ func random_client(pos: Vector3, exclude: Node) -> Npc:
 
 
 func trouble_started(n: Npc) -> void:
-	Game.toast.emit("⚠ %s fout le bazar !" % n.display_name, UiTheme.BAD)
+	Game.toast.emit("Un client agressif s'en prend aux autres", UiTheme.BAD)
 	Sfx.play("deny", 0.7)
 
 
@@ -1195,7 +1154,7 @@ func knocked_out(victim: Npc, by: Npc) -> void:
 
 
 func thrown_out(n: Npc) -> void:
-	Game.toast.emit("%s a pris la porte. Bon débarras !" % n.display_name, UiTheme.GOOD)
+	Game.toast.emit("Client agressif mis dehors", UiTheme.GOOD)
 
 
 func throw_bottle(from: Npc, victim: Npc) -> void:

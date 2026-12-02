@@ -19,8 +19,9 @@ static var _body: SystemFont
 static func display_font() -> SystemFont:
 	if _display == null:
 		_display = SystemFont.new()
-		_display.font_names = PackedStringArray(["Segoe UI Black", "Arial Black", "Impact", "Sans-Serif"])
-		_display.font_weight = 900
+		# A plain bold, never a condensed black face: it has to stay readable small.
+		_display.font_names = PackedStringArray(["Segoe UI", "Arial", "Sans-Serif"])
+		_display.font_weight = 700
 	return _display
 
 
@@ -28,7 +29,7 @@ static func body_font() -> SystemFont:
 	if _body == null:
 		_body = SystemFont.new()
 		_body.font_names = PackedStringArray(["Segoe UI", "Arial", "Sans-Serif"])
-		_body.font_weight = 600
+		_body.font_weight = 400
 	return _body
 
 

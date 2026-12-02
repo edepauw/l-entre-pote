@@ -2,18 +2,17 @@ class_name Avatar
 extends Node3D
 
 ## One of our characters, assembled by PoteGen from the kit (random or preset), with
-## walk / idle animations and an optional name tag.
+## walk / idle animations. No name over the head: you recognise people by their look.
 
 const SCALE := 2.6
 
 var anim: AnimationPlayer
 var life: PoteLife
-var tag: Label3D
 var _current := ""
 var _hold := 0.0
 
 
-func setup(model_name: String, tag_text := "", tag_color := Color(1, 1, 1)) -> void:
+func setup(model_name: String) -> void:
 	var inst := PoteGen.build(model_name)
 	inst.scale = Vector3.ONE * SCALE
 	add_child(inst)
@@ -33,20 +32,6 @@ func setup(model_name: String, tag_text := "", tag_color := Color(1, 1, 1)) -> v
 	var skels := inst.find_children("*", "Skeleton3D", true, false)
 	if skels.size() > 0:
 		skels[0].add_child(life)
-	if tag_text != "":
-		tag = Label3D.new()
-		tag.text = tag_text
-		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		tag.font_size = 40
-		tag.outline_size = 10
-		tag.modulate = tag_color
-		tag.pixel_size = 0.006
-		tag.position = Vector3(0, 2.15, 0)
-		tag.no_depth_test = true
-		tag.visibility_range_end = 16.0
-		tag.visibility_range_end_margin = 3.0
-		tag.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-		add_child(tag)
 	play("idle")
 
 

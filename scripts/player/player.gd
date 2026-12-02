@@ -24,6 +24,8 @@ var _bob := 0.0
 var _coins: Array = []
 ## What the boss carries: {}, {"kind": "fut", "drink", "full"} or {"kind": "verres", "verres": n}.
 var carry := {}
+## Tap index whose lever the boss is pulling, -1 when none.
+var _pour_tap := -1
 var _carry_view: Node3D
 var _carry_key := ""
 const MAX_GLASSES := 8
@@ -43,7 +45,7 @@ func _ready() -> void:
 	add_child(cs)
 	avatar = Avatar.new()
 	add_child(avatar)
-	avatar.setup("pote-patron", "", UiTheme.GOLD)
+	avatar.setup("pote-patron")
 	avatar.rotation.y = PI
 	for mi: MeshInstance3D in avatar.find_children("*", "MeshInstance3D", true, false):
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
@@ -175,7 +177,8 @@ func _update_focus() -> void:
 		if d > REACH:
 			continue
 		var ang := fwd.angle_to(to)
-		if ang < 0.12 + 0.05 / maxf(d, 0.4) and ang < best_ang and not t.hold_action(self).is_empty():
+		var tol := 0.07 + 0.03 / maxf(d, 0.4) if t is DirtyGlass else 0.12 + 0.05 / maxf(d, 0.4)
+		if ang < tol and ang < best_ang and not t.hold_action(self).is_empty():
 			best_ang = ang
 			best_tap = t
 	if best_tap:
@@ -236,51 +239,101 @@ func _update_focus() -> void:
 	focus_action = best_a
 
 
+## One press of [E] does the thing. Quick actions happen at once; longer chores (cleaning,
+## repairing, washing up) then carry on by themselves while you stay close, and a second
+## press stops them. Only a tap lever is held, like the real one: let go and it springs back.
 func _update_hold(delta: float, can_move: bool) -> void:
-	var pressed := can_move and Input.is_action_pressed("interact")
-	if focus == null or not is_instance_valid(focus) or not focus.is_inside_tree() or not pressed:
-		_cancel_hold()
-		return
-	var a: Dictionary = focus.hold_action(self)
-	if a.is_empty() or a.job != focus_action.get("job", "") or a.job in ["hint", "info"]:
-		_cancel_hold()
-		return
-	if a.job == "pour":
-		holding = true
+	var down := can_move and Input.is_action_pressed("interact")
+	var press := can_move and Input.is_action_just_pressed("interact")
+	if _pour_tap >= 0:
 		var bp := focus as BarPoint
+		if not down or bp == null or not is_instance_valid(bp) or bp.index != _pour_tap or bp.kind != "tap":
+			_end_pour()
+			return
+		holding = true
 		bp.bar.pour(bp.index, delta, self)
 		return
-	if not holding:
+	if holding:
+		if focus == null or not is_instance_valid(focus) or not focus.is_inside_tree() or press:
+			_cancel_hold()
+			return
+		if global_position.distance_to(_target_pos(focus, focus_action)) > REACH + 2.5:
+			_cancel_hold()
+			return
+		var a: Dictionary = focus.hold_action(self)
+		if a.is_empty() or a.job != focus_action.get("job", ""):
+			_cancel_hold()
+			return
+		hold_t += delta
+		_work_sound(a.job, delta)
+		if hold_t >= float(a.time):
+			_complete(a)
+		return
+	if not press or focus == null or not is_instance_valid(focus) or not focus.is_inside_tree():
+		return
+	var act: Dictionary = focus.hold_action(self)
+	if act.is_empty() or act.job in ["hint", "info"]:
+		return
+	if act.job == "pour":
+		_pour_tap = (focus as BarPoint).index
 		holding = true
-		hold_t = 0.0
-		if focus.has_method("hold_begin"):
-			focus.hold_begin(self)
-	hold_t += delta
-	match a.job:
+		(focus as BarPoint).bar.pour(_pour_tap, delta, self)
+		return
+	focus_action = act
+	holding = true
+	hold_t = 0.0
+	if focus.has_method("hold_begin"):
+		focus.hold_begin(self)
+	if float(act.time) <= 0.5 or act.job in INSTANT:
+		_complete(act)
+
+
+## Jobs done in one go (picking up, handing over, flipping the sign...).
+const INSTANT := ["glass", "give", "sign", "play", "duel", "parcel", "keg_in", "keg_out", "jeter", "cash", "take_glass", "trouble", "wake", "serve"]
+
+
+func _complete(a: Dictionary) -> void:
+	var f := focus
+	holding = false
+	hold_t = 0.0
+	f.hold_done(self, a)
+	_after_done(a)
+	focus = null
+
+
+func _end_pour() -> void:
+	var bp := focus as BarPoint
+	if bp and is_instance_valid(bp):
+		bp.bar.release(_pour_tap, self)
+	else:
+		var bar := Bar.of(world)
+		if bar:
+			bar.release(_pour_tap, self)
+	_pour_tap = -1
+	holding = false
+
+
+func _work_sound(job: String, delta: float) -> void:
+	match job:
 		"clean":
 			if randf() < delta * 6.0:
 				Sfx.play("slide", randf_range(1.4, 1.9), -12.0)
 		"repair":
 			if randf() < delta * 7.0:
 				Sfx.play("click", randf_range(0.6, 1.3), -6.0)
-		"cash":
-			if randf() < delta * 9.0:
-				Sfx.play("coin", randf_range(1.2, 1.6), -16.0)
-	if hold_t >= float(a.time):
-		var f := focus
-		holding = false
-		hold_t = 0.0
-		f.hold_done(self, a)
-		_after_done(a)
-		focus = null
 
 
 func _after_done(a: Dictionary) -> void:
-	if a.job == "cash" and Game.tutorial_step == 3:
+	if a.job == "give" and Game.tutorial_step == 3:
 		Game.tutorial_step = 4
+	elif a.job == "wash" and Game.tutorial_step == 4:
+		Game.tutorial_step = 5
 
 
 func _cancel_hold() -> void:
+	if _pour_tap >= 0:
+		_end_pour()
+		return
 	if holding and focus and is_instance_valid(focus) and focus.has_method("hold_cancel"):
 		focus.hold_cancel(self)
 	holding = false
@@ -290,7 +343,7 @@ func _cancel_hold() -> void:
 func hold_ratio() -> float:
 	if not holding or focus_action.is_empty():
 		return 0.0
-	if focus_action.job == "pour":
+	if _pour_tap >= 0 or focus_action.get("job", "") == "pour":
 		return 0.0
 	return clampf(hold_t / float(focus_action.time), 0.0, 1.0)
 
@@ -314,7 +367,7 @@ func take_dirty_glass() -> bool:
 
 ## Keg on the shoulder or a stack of dirty glasses, bottom of the view, like any held item.
 func _update_carry_view(delta: float) -> void:
-	var key := "%s:%s:%s" % [carry_kind(), carry.get("drink", ""), carry.get("verres", carry.get("full", ""))]
+	var key := "%s:%s:%s:%s" % [carry_kind(), carry.get("drink", ""), carry.get("verres", carry.get("full", "")), carry.get("fill", "")]
 	if key != _carry_key:
 		_carry_key = key
 		for c in _carry_view.get_children():
@@ -326,8 +379,16 @@ func _update_carry_view(delta: float) -> void:
 				k.rotation = Vector3(0.35, 0.4, 0.0)
 				_carry_view.add_child(k)
 				if not carry.get("full", true):
-					var l := Geo.label(_carry_view, "VIDE", Vector3(0.0, -0.3, -0.6), 40, Color(1, 0.85, 0.5), 0.0, 8)
-					l.pixel_size = 0.0015
+					# An empty keg is light: carried higher, on one hand.
+					k.position = Vector3(0.12, -0.5, -0.6)
+			"verre":
+				var g := Glass.make(true)
+				g.position = Vector3(0.19, -0.27, -0.6)
+				g.rotation.y = 0.4
+				if str(carry.get("drink", "")) != "":
+					g.set_drink(carry.drink)
+					g.set_fill(float(carry.get("fill", 0.9)))
+				_carry_view.add_child(g)
 			"verres":
 				for i in int(carry.verres):
 					var g := Glass.make(false)

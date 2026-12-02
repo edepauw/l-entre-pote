@@ -85,19 +85,8 @@ func _build() -> void:
 
 
 func _place_sign() -> void:
-	# Sign on the side of the zone that faces the open area (south or west).
-	var p := Vector3(rect.get_center().x, 0, rect.end.y + 0.35)
-	if sign_at.size() == 2:
-		p = sign_at[0]
-		_sign.rotation.y = float(sign_at[1])
-	elif rect.position.y > -3.0:
-		p = Vector3(rect.position.x - 0.35, 0, rect.get_center().y)
-		_sign.rotation.y = -PI / 2
-	_sign.position = p
-	Geo.cyl(_sign, 0.04, 1.4, Vector3(0, 0.7, 0), Geo.std(Color(0.3, 0.3, 0.32)))
-	Geo.box(_sign, Vector3(1.6, 0.8, 0.05), Vector3(0, 1.5, 0), Geo.std(Color(0.95, 0.8, 0.2)))
-	var l := Geo.label(_sign, "%s\nDéblayer : %s" % [zname, Game.fmt(cost)], Vector3(0, 1.5, 0.03), 48, Color(0.15, 0.1, 0.05), 0.0, 0)
-	l.pixel_size = 0.0022
+	# No price sign in the bar: expansions are chosen on the phone (Travaux).
+	pass
 
 
 func sign_pos() -> Vector3:

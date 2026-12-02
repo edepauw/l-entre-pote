@@ -105,7 +105,13 @@ static func build(id: String) -> Node3D:
 		sign.pixel_size = 0.0016
 		sign.modulate = Color(1.0, 0.85, 0.3)
 		sign.outline_modulate = Color(0.45, 0.15, 0.05)
-		sign.position = Vector3(0, bb.end.y + 0.2, bb.end.z * 0.5)
+		# Mounted on a lit box on top of the cabinet, never floating in the air.
+		var box_mat := Geo.std(Color(0.12, 0.08, 0.06), 0.5, 0.0, Color(0.25, 0.12, 0.04), 0.6)
+		var plate := Geo.box(m, Vector3(maxf(0.5, it.label.length() * 0.11), 0.2, 0.08), Vector3.ZERO, box_mat)
+		plate.scale = Vector3.ONE / m.scale
+		plate.position = Vector3(0, bb.end.y + 0.1 / m.scale.y, bb.end.z * 0.5 - 0.05 / m.scale.z)
+		sign.position = Vector3(0, bb.end.y + 0.1 / m.scale.y, bb.end.z * 0.5 - 0.005 / m.scale.z)
+		sign.scale = Vector3.ONE / m.scale
 		m.add_child(sign)
 	if id == "pince":
 		m.rotation.y = PI
@@ -219,19 +225,70 @@ static func _jukebox(n: Node3D) -> void:
 	n.add_child(glow)
 
 
+## Boxing machine, arcade style: dark plinth, red cabinet with a rounded marquee ringed
+## with bulbs, the score display, two light columns (lit by the game) and the leather
+## punching ball hanging on a hinged arm that swings back when hit.
 static func _poing(n: Node3D) -> void:
-	var red := _m(Color(0.78, 0.12, 0.1))
-	Geo.box(n, Vector3(0.9, 2.0, 0.6), Vector3(0, 1.0, -0.15), red)
-	Geo.box(n, Vector3(0.7, 0.45, 0.05), Vector3(0, 1.62, 0.16), _m(Color(0.05, 0.05, 0.07)))
-	var score := Geo.label(n, "888", Vector3(0, 1.62, 0.2), 90, Color(1, 0.3, 0.2))
+	var red := _m(Color(0.82, 0.13, 0.1), 0.45)
+	var dark := _m(Color(0.1, 0.1, 0.14), 0.5)
+	var chrome := _m(Color(0.85, 0.85, 0.9), 0.15, 0.9)
+	var cream := _m(Color(0.98, 0.9, 0.7), 0.6)
+	# Plinth and body.
+	Geo.box(n, Vector3(0.96, 0.32, 0.7), Vector3(0, 0.16, -0.1), dark)
+	Geo.box(n, Vector3(0.98, 0.03, 0.72), Vector3(0, 0.33, -0.1), chrome)
+	Geo.box(n, Vector3(0.86, 1.62, 0.42), Vector3(0, 1.15, -0.2), red)
+	for side in [-1.0, 1.0]:
+		Geo.box(n, Vector3(0.05, 1.62, 0.46), Vector3(side * 0.45, 1.15, -0.2), dark)
+		Geo.cyl(n, 0.018, 0.5, Vector3(side * 0.5, 1.2, 0.05), chrome)
+	# Marquee: a rounded cream top with a red star, ringed with bulbs.
+	Geo.cyl(n, 0.46, 0.4, Vector3(0, 2.0, -0.2), cream, Vector3(PI / 2, 0, 0))
+	Geo.cyl(n, 0.4, 0.42, Vector3(0, 2.0, -0.2), red, Vector3(PI / 2, 0, 0))
+	var star := MeshInstance3D.new()
+	var pm := PrismMesh.new()
+	pm.size = Vector3(0.36, 0.3, 0.02)
+	star.mesh = pm
+	star.material_override = _m(Color(1.0, 0.85, 0.2), 0.4)
+	star.position = Vector3(0, 2.04, 0.02)
+	n.add_child(star)
+	var bulb := _glow(Color(1.0, 0.85, 0.5), 2.2)
+	for k in 13:
+		var a := PI * k / 12.0
+		Geo.sphere(n, 0.025, Vector3(cos(a) * 0.43, 2.0 + sin(a) * 0.43, 0.02), bulb)
+	# Score display in a chrome bezel.
+	Geo.box(n, Vector3(0.6, 0.26, 0.04), Vector3(0, 1.62, 0.02), chrome)
+	Geo.box(n, Vector3(0.54, 0.2, 0.04), Vector3(0, 1.62, 0.035), _m(Color(0.03, 0.02, 0.03), 0.2))
+	var score := Geo.label(n, "000", Vector3(0, 1.62, 0.06), 90, Color(1, 0.25, 0.15))
 	score.name = "Score"
-	score.pixel_size = 0.004
-	Geo.box(n, Vector3(0.2, 0.2, 0.5), Vector3(0, 1.15, 0.35), _m(Color(0.2, 0.2, 0.22), 0.4, 0.6))
-	var pad := Geo.sphere(n, 0.26, Vector3(0, 1.15, 0.68), _m(Color(0.55, 0.3, 0.15), 0.5), Vector3(1, 1, 0.55))
+	score.pixel_size = 0.0035
+	score.outline_size = 0
+	# Two light columns, green at the bottom to red at the top (the game lights them).
+	var lamps := Node3D.new()
+	lamps.name = "Lamps"
+	n.add_child(lamps)
+	for i in 12:
+		var f := float(i) / 11.0
+		var c := Color(0.25, 0.9, 0.35).lerp(Color(1.0, 0.85, 0.15), minf(1.0, f * 1.6)).lerp(Color(1.0, 0.2, 0.15), maxf(0.0, f - 0.65) * 2.8)
+		var m := StandardMaterial3D.new()
+		m.albedo_color = c * 0.3
+		m.emission_enabled = true
+		m.emission = c
+		m.emission_energy_multiplier = 0.0
+		for side in [-1.0, 1.0]:
+			var lb := Geo.box(lamps, Vector3(0.13, 0.05, 0.02), Vector3(side * 0.3, 0.46 + i * 0.075, 0.02), m)
+			lb.name = "L%d_%d" % [i, 0 if side < 0 else 1]
+	# The arm hinge and the punching ball (Pad = the pivot, swings around X).
+	Geo.box(n, Vector3(0.3, 0.12, 0.2), Vector3(0, 1.36, 0.08), dark)
+	var pad := Node3D.new()
 	pad.name = "Pad"
-	Geo.box(n, Vector3(0.95, 0.3, 0.65), Vector3(0, 2.1, -0.15), _glow(Color(1, 0.85, 0.2), 1.5))
-	var l := Geo.label(n, "COUP DE POING", Vector3(0, 2.1, 0.18), 30, Color(0.4, 0.05, 0.05), 0.0, 0)
-	l.pixel_size = 0.005
+	pad.position = Vector3(0, 1.36, 0.16)
+	n.add_child(pad)
+	Geo.cyl(pad, 0.025, 0.42, Vector3(0, -0.12, 0.18), chrome, Vector3(PI / 2 - 0.5, 0, 0))
+	var leather := _m(Color(0.6, 0.12, 0.08), 0.35)
+	Geo.sphere(pad, 0.15, Vector3(0, -0.24, 0.42), leather, Vector3(1.0, 1.15, 0.85))
+	Geo.cyl(pad, 0.03, 0.04, Vector3(0, -0.06, 0.36), dark)
+	# Coin slot.
+	Geo.box(n, Vector3(0.18, 0.1, 0.02), Vector3(0, 0.72, 0.02), chrome)
+	Geo.box(n, Vector3(0.04, 0.06, 0.02), Vector3(0, 0.72, 0.03), dark)
 	_shadowed(n)
 
 
@@ -350,7 +407,7 @@ static func _bowling(n: Node3D) -> void:
 	var scr := Geo.box(n, Vector3(1.2, 0.7, 0.08), Vector3(0, 2.4, 5.0), _glow(Color(0.2, 0.3, 0.9), 1.0))
 	scr.name = "Screen"
 	Geo.cyl(n, 0.04, 2.1, Vector3(0, 1.05, 5.0), _m(Color(0.2, 0.2, 0.22)))
-	var l := Geo.label(n, "BOWL D'AIR", Vector3(0, 2.4, 5.05), 46, Color(1, 1, 1))
+	var l := Geo.label(n, "BOWLING", Vector3(0, 2.4, 5.05), 46, Color(1, 1, 1))
 	l.pixel_size = 0.004
 	_shadowed(n)
 
@@ -359,7 +416,7 @@ static func _neon(n: Node3D, col: Color) -> void:
 	Geo.cyl(n, 0.04, 1.8, Vector3(0, 0.9, 0), _m(Color(0.15, 0.15, 0.17), 0.4, 0.6))
 	Geo.box(n, Vector3(0.5, 0.05, 0.3), Vector3(0, 0.025, 0), _m(Color(0.15, 0.15, 0.17), 0.4, 0.6))
 	Geo.box(n, Vector3(1.4, 0.55, 0.05), Vector3(0, 2.0, 0), _m(Color(0.05, 0.05, 0.06)))
-	var words := ["FUN", "BAR", "OPEN", "LOL", "OUF"]
+	var words := ["BAR", "BIÈRE", "JEUX", "BILLARD"]
 	var l := Geo.label(n, words[randi() % words.size()], Vector3(0, 2.0, 0.04), 110, col.lightened(0.3), 0.0, 14)
 	l.outline_modulate = col
 	l.pixel_size = 0.004

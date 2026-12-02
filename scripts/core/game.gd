@@ -9,6 +9,8 @@ signal opened_changed(open: bool)
 signal day_started(day: int)
 signal toast(text: String, color: Color)
 signal message(msg: Dictionary)
+## A parcel dropped at the door right now (express delivery of the first day).
+signal parcel_arrived(id: String)
 
 const SAVE_PATH := "user://entrepotes.json"
 const DAY_START := 16.0 * 60.0
@@ -39,12 +41,12 @@ var reviews: Array = []
 var staff: Array = []         # hired staff ids
 var staff_pending: Array = [] # hired today, arrive tomorrow
 var zones_cleared: Array = []
-var works: Array = []           # zone ids the Gros Bras clear tonight
+var works: Array = []           # zone ids the Travaux clear tonight
 ## Covering of each 50 cm of room wall ("d:line:pos" -> wallpaper id); missing = tired render.
 var wall_finish := {}
 ## Last night's grades by review category (1..5 stars).
 var grades := {}
-## Second-hand listings of the day on Le Bon Coup, and the trend of the week.
+## Second-hand listings of the day on Matériel, and the trend of the week.
 var market: Array = []
 ## Height of the false ceiling (index in Catalog.CEILINGS), and the one ordered for tonight.
 var ceiling := 0
@@ -55,6 +57,8 @@ var needs_intro := false
 var _lid := 0
 var layout := {}
 var tutorial_step := 0
+## Has the bar been opened at least once (ends the first day's express deliveries).
+var ever_opened := false
 
 ## Night ledger, reset every day.
 var tonight := {}
@@ -62,18 +66,19 @@ var last_night := {}
 
 
 func reset() -> void:
-	money = 600
+	# Just enough for a new counter and a keg of blonde: everything else is earned.
+	money = int(round(float(Catalog.ITEMS.comptoir.price) * Catalog.NEW_MARKUP / 5.0)) * 5 + int(Catalog.ITEMS.fut_blonde.price)
 	day = 1
 	minutes = DAY_START
 	is_open = false
 	reputation = 0.0
 	level = 0
 	orders = []
-	deliveries = ["poing"]
+	deliveries = []
 	stock = []
-	kegs = {"blonde": 30.0, "ambree": -1.0, "limonade": 30.0}
-	glasses_clean = 10
-	glasses_total = 10
+	kegs = {"blonde": -1.0, "ambree": -1.0, "limonade": -1.0}
+	glasses_clean = 6
+	glasses_total = 6
 	messages = []
 	ledger = []
 	reviews = []
@@ -93,6 +98,7 @@ func reset() -> void:
 	new_market()
 	layout = {}
 	tutorial_step = 0
+	ever_opened = false
 	time_scale = 1.0
 	paused = false
 	_new_ledger()
@@ -172,7 +178,7 @@ func _needs_intro() -> void:
 	if needs_intro or day < int(Catalog.NEEDS.vessie.day) - 1:
 		return
 	needs_intro = true
-	notify("Tonton Roger", "Ton bar marche, fiston : dès demain soir, les habitués vont rester plus longtemps. Qui dit bière dit petit coin, et qui dit soirée dit petit creux. Sans toilettes ni de quoi grignoter, ils vont filer ! Commande-les aujourd'hui sur Le Bon Coup, c'est livré demain matin.")
+	notify("Tonton Roger", "Ton bar marche, fiston : dès demain soir, les habitués vont rester plus longtemps. Qui dit bière dit petit coin, et qui dit soirée dit petit creux. Sans toilettes ni de quoi grignoter, ils vont filer ! Commande-les aujourd'hui dans l'appli Matériel, c'est livré demain matin.")
 
 
 func level_progress() -> float:
@@ -187,6 +193,8 @@ func set_open(v: bool) -> void:
 	if is_open == v:
 		return
 	is_open = v
+	if v:
+		ever_opened = true
 	opened_changed.emit(v)
 
 
@@ -229,17 +237,17 @@ func end_night() -> Dictionary:
 			zones_cleared.append(zid)
 		for z in Catalog.ZONES:
 			if z.id == zid:
-				notify("Les Gros Bras", "Chantier terminé ! « %s » est déblayé et la cloison a sauté. Ton bar vient de s'agrandir, patron." % z.name)
+				notify("Travaux", "Chantier terminé ! « %s » est déblayé et la cloison a sauté. Ton bar vient de s'agrandir, patron." % z.name)
 	works = []
 	if ceiling_work > ceiling:
 		ceiling = ceiling_work
-		notify("Les Gros Bras", "Faux plafond rehaussé à %s m ! Ça respire dans ton bar, patron." % str(Catalog.CEILINGS[ceiling].h).replace(".", ","))
+		notify("Travaux", "Faux plafond rehaussé à %s m ! Ça respire dans ton bar, patron." % str(Catalog.CEILINGS[ceiling].h).replace(".", ","))
 	ceiling_work = -1
 	_new_ledger()
 	money_changed.emit(money, -pay)
 	day_started.emit(day)
 	new_market()
-	notify("Banque Agricolo", "Bonjour, solde de votre compte pro au réveil : %s. Bonne journée !" % fmt(money))
+	notify("Banque", "Bonjour, solde de votre compte pro au réveil : %s. Bonne journée !" % fmt(money))
 	_needs_intro()
 	var mum: Array = Catalog.MUM_TEXTS
 	if randf() < 0.6:
@@ -314,7 +322,7 @@ func save_game() -> void:
 	var data := {
 		"version": 1, "money": money, "day": day, "reputation": reputation, "orders": orders, "deliveries": deliveries,
 		"stock": stock, "staff": staff, "staff_pending": staff_pending, "zones": zones_cleared, "works": works, "walls": wall_finish, "grades": grades, "market": market, "trend": trend, "ceiling": ceiling, "ceiling_work": ceiling_work, "layout": layout,
-		"tutorial": tutorial_step, "needs_intro": needs_intro, "small_room": true, "last_night": last_night, "kegs": kegs, "glasses": glasses_total,
+		"tutorial": tutorial_step, "ever_opened": ever_opened, "needs_intro": needs_intro, "small_room": true, "last_night": last_night, "kegs": kegs, "glasses": glasses_total,
 		"messages": messages.slice(0, 40), "ledger": ledger.slice(0, 40), "reviews": reviews.slice(0, 20),
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
@@ -355,6 +363,7 @@ func load_game() -> bool:
 	trend = data.get("trend", {})
 	layout = data.get("layout", {})
 	tutorial_step = int(data.get("tutorial", 99))
+	ever_opened = bool(data.get("ever_opened", true))
 	last_night = data.get("last_night", {})
 	if data.has("kegs"):
 		kegs = data.kegs
@@ -375,7 +384,18 @@ func delete_save() -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
 
 
-# ---------------------------------------------------------------- Le Bon Coup market
+## An order goes out: delivered tomorrow at 16 h, except on the very first day, before
+## the bar ever opened, when the shops bring it at once (the room is empty).
+func place_order(id: String) -> bool:
+	if day == 1 and not ever_opened:
+		deliveries.append(id)
+		parcel_arrived.emit(id)
+		return true
+	orders.append(id)
+	return false
+
+
+# ---------------------------------------------------------------- Matériel market
 
 ## Fresh second-hand listings for the day (they expire at night), and a new trend
 ## every week.
@@ -407,7 +427,7 @@ func new_market() -> void:
 			var tid: String = pool[randi() % pool.size()]
 			trend = {"item": tid, "until": day + 7}
 			if day > 1:
-				notify("Le Bon Coup", "Tendance de la semaine : « %s » est à la mode dans le quartier ! Les clients vont se l'arracher." % Catalog.ITEMS[tid].name)
+				notify("Matériel", "Tendance de la semaine : « %s » est à la mode dans le quartier ! Les clients vont se l'arracher." % Catalog.ITEMS[tid].name)
 
 
 func trend_item() -> String:

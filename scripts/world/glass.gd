@@ -54,9 +54,10 @@ func _cyl(r_top: float, r_bot: float, h: float, m: Material) -> MeshInstance3D:
 
 
 func _build(overlay: bool, with_line := false) -> void:
-	_liq_mat = _mat(Color(1, 0.8, 0.2, 0.95), overlay, 1)
+	# Held in view (overlay), the drink keeps its true colour whatever shadow falls on it.
+	_liq_mat = _mat(Color(1, 0.8, 0.2, 0.95), overlay, 1, overlay)
 	_liquid = _cyl(R_TOP * 0.94, R_BOT * 0.92, 1.0, _liq_mat)
-	_foam_mat = _mat(Color(1, 0.98, 0.92, 0.97), overlay, 2)
+	_foam_mat = _mat(Color(1, 0.98, 0.92, 0.97), overlay, 2, overlay)
 	_foam = _cyl(R_TOP * 0.95, R_TOP * 0.93, 0.022, _foam_mat)
 	var glass_mat := _mat(Color(0.82, 0.92, 1.0, 0.38), overlay, 3)
 	_body_mat = glass_mat
@@ -107,13 +108,8 @@ func pouring(on: bool) -> void:
 
 ## Empty glass with foam traces left on the sides: clearly a dirty one.
 func set_dirty() -> void:
-	set_fill(0.06)
-	_body_mat.albedo_color = Color(0.95, 0.92, 0.8, 0.55)
-	var lace := StandardMaterial3D.new()
-	lace.albedo_color = Color(1, 0.97, 0.88, 0.7)
-	lace.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	for k in 3:
-		var y := H * (0.35 + k * 0.2)
-		var r := lerpf(R_BOT, R_TOP, y / H) + 0.001
-		var ring := _cyl(r, r, 0.012, lace)
-		ring.position.y = y
+	# A drop of beer at the bottom and a cloudy glass: no rings around it, which read
+	# as several glasses stacked.
+	set_fill(0.08)
+	_foam.visible = false
+	_body_mat.albedo_color = Color(0.93, 0.9, 0.8, 0.5)

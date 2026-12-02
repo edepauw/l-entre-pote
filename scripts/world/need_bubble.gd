@@ -13,6 +13,10 @@ var _disc: MeshInstance3D
 var _mat: ShaderMaterial
 var _icon: Label3D
 var _need := ""
+## A tiny glass of what he ordered, shown in the bubble instead of a need icon.
+var _glass: Node3D
+var _liquid: MeshInstance3D
+var _foam: MeshInstance3D
 
 
 func _init() -> void:
@@ -63,7 +67,65 @@ void fragment() {
 	_icon.outline_size = 0
 	_icon.pixel_size = 0.0036
 	add_child(_icon)
+	_glass = Node3D.new()
+	_glass.position = Vector3(0, -0.07, 0.01)
+	add_child(_glass)
+	var glass_mat := _overlay_mat(Color(0.85, 0.93, 1.0, 0.45))
+	var cup := CylinderMesh.new()
+	cup.top_radius = 0.075
+	cup.bottom_radius = 0.06
+	cup.height = 0.2
+	var cup_mi := MeshInstance3D.new()
+	cup_mi.mesh = cup
+	cup_mi.position.y = 0.1
+	cup_mi.material_override = glass_mat
+	_glass.add_child(cup_mi)
+	var liq := CylinderMesh.new()
+	liq.top_radius = 0.068
+	liq.bottom_radius = 0.056
+	liq.height = 0.15
+	_liquid = MeshInstance3D.new()
+	_liquid.mesh = liq
+	_liquid.position.y = 0.085
+	_glass.add_child(_liquid)
+	var fm := CylinderMesh.new()
+	fm.top_radius = 0.074
+	fm.bottom_radius = 0.07
+	fm.height = 0.04
+	_foam = MeshInstance3D.new()
+	_foam.mesh = fm
+	_foam.position.y = 0.18
+	_foam.material_override = _overlay_mat(Color(1, 0.98, 0.92))
+	_glass.add_child(_foam)
+	_glass.visible = false
 	visible = false
+
+
+static func _overlay_mat(c: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.no_depth_test = true
+	m.render_priority = 12
+	if c.a < 1.0:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	return m
+
+
+func _process(delta: float) -> void:
+	if _glass.visible:
+		_glass.rotation.y += delta * 0.8
+
+
+## Shows the drink he is waiting for (its colour, foam for beers) over a patience gauge.
+func show_order(col: Color, foam: bool, patience: float) -> void:
+	_need = "commande"
+	visible = true
+	_icon.visible = false
+	_glass.visible = true
+	_liquid.material_override = _overlay_mat(col)
+	_foam.visible = foam
+	_set_fill(patience)
 
 
 func need() -> String:
@@ -76,7 +138,13 @@ func show_need(n: String, gauge: float) -> void:
 	visible = n != ""
 	if n == "":
 		return
+	_icon.visible = true
+	_glass.visible = false
 	_icon.text = str(Catalog.NEEDS[n].icon)
+	_set_fill(gauge)
+
+
+func _set_fill(gauge: float) -> void:
 	var g := clampf(gauge, 0.0, 1.0)
 	_mat.set_shader_parameter("fill", g)
 	var col := Color(0.55, 0.85, 0.4).lerp(Color(1.0, 0.65, 0.15), clampf(g * 2.0, 0.0, 1.0))

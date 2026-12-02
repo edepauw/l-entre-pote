@@ -23,8 +23,6 @@ var _fly_pts := 0
 var _fly_miss := false
 var _stuck: Array[Node3D] = []
 var _end_t := -1.0
-var _pop: Label3D
-var _pop_t := 0.0
 
 
 func view() -> Transform3D:
@@ -54,14 +52,6 @@ func _setup() -> void:
 	_hand.rotation = Vector3(0.35, 0.1, -0.5)
 	_dart_in_hand = _make_dart()
 	cam.add_child(_dart_in_hand)
-	_pop = Label3D.new()
-	_pop.font_size = 72
-	_pop.outline_size = 14
-	_pop.pixel_size = 0.0028
-	_pop.shaded = false
-	_pop.no_depth_test = true
-	_pop.visible = false
-	add_child(_pop)
 
 
 func _make_dart() -> Node3D:
@@ -117,12 +107,6 @@ func _play(delta: float) -> void:
 		_fly.global_basis = machine.global_basis * Basis.looking_at(dir, Vector3.UP)
 		if _fly_t >= 1.0:
 			_land()
-	if _pop.visible:
-		_pop_t += delta
-		_pop.position.y += delta * 0.15
-		_pop.modulate.a = clampf(1.6 - _pop_t, 0.0, 1.0)
-		if _pop_t > 1.6:
-			_pop.visible = false
 	if _end_t >= 0.0 and phase == "play":
 		_end_t += delta
 		if _end_t > 1.0:
@@ -185,9 +169,5 @@ func _land() -> void:
 		_end_t = 0.0
 
 
-func _popup(text: String, c: Color, at: Vector3) -> void:
-	_pop.text = text
-	_pop.modulate = c
-	_pop.position = at + Vector3(0, 0.12, 0.25)
-	_pop.visible = true
-	_pop_t = 0.0
+func _popup(text: String, _c: Color, _at: Vector3) -> void:
+	flash(text)

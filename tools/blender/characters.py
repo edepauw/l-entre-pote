@@ -602,27 +602,31 @@ ARM_Y, ARM_Z = 0.017, 0.288
 
 
 def arms(b, T, sleeves):
-    """T-pose, along +X for the left arm. Shoulder ball sits on the torso flank."""
+    """T-pose, along +X for the left arm. The shoulder starts inside the torso so the arm
+    reads as part of the body (not a capsule stuck on its side) once it hangs down; the arm
+    tapers from a round shoulder to the wrist and ends in a proper mitten hand."""
     p = Part("arms__%s__b%d" % (sleeves, b))
-    k = (0.93, 1.0, 1.1)[b - 1]
+    k = (0.95, 1.0, 1.1)[b - 1]
     sx = T.ring(ARM_Z)[1] + 0.010
     y, z = ARM_Y, ARM_Z
-    xw = sx + 0.076                                    # wrist
+    sh = sx - 0.024                                    # buried shoulder
+    xw = sx + 0.104                                    # wrist
     up = (0, 0, 1)
-    start = sx + (0.03 if sleeves == "court" else 0.07)
-    hand = tube([((start, y, z), 0.0205 * k), ((xw, y, z), 0.0185 * k), ((xw + 0.02, y - 0.002, z), 0.0275 * k, 0.019 * k),
-                 ((xw + 0.04, y - 0.002, z - 0.001), 0.0265 * k, 0.017 * k)],
-                n=10, steps=2, power=2.3, normal=up, cap0=None, capl=(0, 0.02))
-    p.both(hand, "skin", "arm")
-    thumb = tube([((xw + 0.014, y - 0.016, z - 0.001), 0.0105 * k), ((xw + 0.026, y - 0.033, z - 0.002), 0.0098 * k),
-                  ((xw + 0.034, y - 0.042, z - 0.003), 0.0085 * k)], n=6, steps=2, normal=up)
+    start = sx + (0.042 if sleeves == "court" else 0.09)
+    skin = tube([((sh if sleeves == "none" else start - 0.01, y, z), 0.0245 * k), ((sx + 0.06, y, z - 0.001), 0.0215 * k),
+                 ((xw, y, z - 0.002), 0.0185 * k), ((xw + 0.012, y - 0.001, z - 0.002), 0.024 * k, 0.017 * k),
+                 ((xw + 0.034, y - 0.003, z - 0.003), 0.0315 * k, 0.0205 * k), ((xw + 0.058, y - 0.003, z - 0.004), 0.028 * k, 0.018 * k)],
+                n=12, steps=3, power=2.3, normal=up, cap0=None, capl=(0, 0.024))
+    p.both(skin, "skin", "arm")
+    thumb = tube([((xw + 0.02, y - 0.02, z - 0.002), 0.0125 * k), ((xw + 0.032, y - 0.038, z - 0.003), 0.0115 * k),
+                  ((xw + 0.041, y - 0.049, z - 0.004), 0.01 * k)], n=8, steps=2, normal=up)
     p.both(thumb, "skin", "arm")
     if sleeves == "court":
-        sl = tube([((sx, y, z), 0.0285 * k), ((sx + 0.028, y, z), 0.0275 * k), ((sx + 0.05, y, z), 0.0285 * k), ((sx + 0.055, y, z), 0.0295 * k)],
-                  n=10, steps=2, normal=up, cap0="round", cap1="flat")
+        sl = tube([((sh, y, z), 0.036 * k), ((sx, y, z), 0.035 * k), ((sx + 0.03, y, z), 0.031 * k), ((start, y, z), 0.0295 * k), ((start + 0.004, y, z), 0.03 * k)],
+                  n=12, steps=3, normal=up, cap0="round", cap1="flat")
     else:
-        sl = tube([((sx, y, z), 0.0285 * k), ((sx + 0.04, y, z), 0.0255 * k), ((xw - 0.01, y, z), 0.0245 * k), ((xw - 0.002, y, z), 0.026 * k)],
-                  n=10, steps=2, normal=up, cap0="round", cap1="flat")
+        sl = tube([((sh, y, z), 0.036 * k), ((sx, y, z), 0.035 * k), ((sx + 0.05, y, z), 0.029 * k), ((xw - 0.012, y, z), 0.0255 * k), ((xw - 0.004, y, z), 0.0265 * k)],
+                  n=12, steps=3, normal=up, cap0="round", cap1="flat")
     p.both(sl, "shirt", "arm")
     p.done()
 

@@ -33,10 +33,26 @@ func _ready() -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if String(mi.name) == "ecran":
 			_screen = mi
-	var m := StandardMaterial3D.new()
-	m.albedo_texture = _vp.get_texture()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	# The scene's AgX tone mapping greys whites and washes colours out: the screen is
+	# pushed back up (brighter, more saturated) so the apps read like a real phone.
+	var m := ShaderMaterial.new()
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode unshaded, fog_disabled, shadows_disabled;
+uniform sampler2D screen_tex : source_color, filter_linear_mipmap_anisotropic;
+uniform float gain = 1.35;
+uniform float gamma = 1.45;
+uniform float sat = 1.3;
+void fragment() {
+	vec3 c = texture(screen_tex, UV).rgb;
+	float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+	c = max(mix(vec3(l), c, sat), vec3(0.0));
+	ALBEDO = pow(c, vec3(gamma)) * gain;
+}
+"""
+	m.shader = sh
+	m.set_shader_parameter("screen_tex", _vp.get_texture())
 	_screen.material_override = m
 	# The boss's own skin tone on the hand.
 	var skin: Color = PoteGen.PRESETS["pote-patron"].colors.skin
@@ -69,8 +85,7 @@ func open() -> void:
 	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	Sfx.play("blip", 1.3)
 	ui.open_app("home")
-	if Game.tutorial_step == 4:
-		Game.tutorial_step = 5
+	pass
 
 
 func close() -> void:
@@ -100,12 +115,14 @@ func _order(id: String) -> void:
 	var it := Catalog.item(id)
 	if not Game.spend(it.price, "Achat · %s" % it.name):
 		return
-	Game.orders.append(id)
+	var now := Game.place_order(id)
 	Sfx.play("buy")
-	if it.get("kind", "") == "boisson":
-		Game.notify("Brass'Express", "Bien reçu chef ! %s, livré demain 16 h devant le hangar. Merci pour ta confiance." % it.name)
+	if now:
+		Game.notify("Le livreur", "%s : déposé devant ta porte à l'instant." % it.name)
+	elif it.get("kind", "") == "boisson":
+		Game.notify("Boissons", "Bien reçu chef ! %s, livré demain 16 h devant le hangar. Merci pour ta confiance." % it.name)
 	else:
-		Game.notify("Le Bon Coup", "Paiement accepté : « %s » (%s). Livraison demain 16 h devant ta porte." % [it.name, Game.fmt(it.price)])
+		Game.notify("Matériel", "Paiement accepté : « %s » (%s). Livraison demain 16 h devant ta porte." % [it.name, Game.fmt(it.price)])
 	ui.open_app(ui.app)
 
 
@@ -117,12 +134,13 @@ func _buy(lid: String) -> void:
 	var it := Catalog.item(l.item)
 	if it.level > Game.level:
 		return
-	if not Game.spend(int(l.price), "Le Bon Coup · %s" % it.name):
+	if not Game.spend(int(l.price), "Matériel · %s" % it.name):
 		return
 	l.sold = true
-	Game.orders.append("%s#%s" % [l.item, l.cond])
+	var now := Game.place_order("%s#%s" % [l.item, l.cond])
 	Sfx.play("buy")
-	Game.notify(l.seller, "Vendu ! « %s » (%s) part demain, livré devant ton hangar à 16 h." % [it.name, Catalog.CONDITIONS[l.cond].name.to_lower()])
+	if not now:
+		Game.notify(l.seller, "Vendu ! « %s » (%s) part demain, livré devant ton hangar à 16 h." % [it.name, Catalog.CONDITIONS[l.cond].name.to_lower()])
 	ui.open_app(ui.app)
 
 
@@ -130,11 +148,14 @@ func _buy(lid: String) -> void:
 func _buy_new(id: String) -> void:
 	var it := Catalog.item(id)
 	var price := int(round(float(it.price) * Catalog.NEW_MARKUP / 5.0)) * 5
-	if it.level > Game.level or not Game.spend(price, "Le Bon Coup Pro · %s" % it.name):
+	if it.level > Game.level or not Game.spend(price, "Matériel neuf · %s" % it.name):
 		return
-	Game.orders.append(id + "#neuf")
+	var now := Game.place_order(id + "#neuf")
 	Sfx.play("buy")
-	Game.notify("Le Bon Coup Pro", "Commande confirmée : « %s » neuf, garanti 2 ans. Livraison demain 16 h." % it.name)
+	if now:
+		Game.notify("Le livreur", "%s : déposé devant ta porte à l'instant." % it.name)
+	else:
+		Game.notify("Matériel neuf", "Commande confirmée : « %s » neuf. Livraison demain 16 h." % it.name)
 	ui.open_app(ui.app)
 
 
@@ -165,7 +186,7 @@ func _sell(p: Placeable) -> void:
 	var v := hud.world.sell_item(p)
 	if v > 0:
 		Sfx.play("cash")
-		Game.notify("Le Bon Coup", "Ton annonce « %s » est partie en 4 minutes pour %s. Le livreur est passé la chercher." % [name, Game.fmt(v)])
+		Game.notify("Matériel", "Ton annonce « %s » est partie en 4 minutes pour %s. Le livreur est passé la chercher." % [name, Game.fmt(v)])
 	await get_tree().process_frame
 	ui.open_app(ui.app)
 
@@ -180,11 +201,11 @@ func _raise_ceiling() -> void:
 		return
 	Game.ceiling_work = nxt
 	Sfx.play("buy")
-	Game.notify("Les Gros Bras", "Devis signé ! On remonte ton faux plafond à %s m cette nuit. Prévois des bouchons d'oreilles." % str(c.h).replace(".", ","))
+	Game.notify("Travaux", "Devis signé ! On remonte ton faux plafond à %s m cette nuit. Prévois des bouchons d'oreilles." % str(c.h).replace(".", ","))
 	ui.open_app(ui.app)
 
 
-## Signs the Gros Bras' quote: they clear the zone and knock the wall down tonight.
+## Signs the Travaux' quote: they clear the zone and knock the wall down tonight.
 func _works(zid: String) -> void:
 	for z in Catalog.ZONES:
 		if z.id != zid or Game.works.has(zid) or Game.zones_cleared.has(zid):
@@ -193,7 +214,7 @@ func _works(zid: String) -> void:
 			return
 		Game.works.append(zid)
 		Sfx.play("buy")
-		Game.notify("Les Gros Bras", "Devis signé ! On attaque « %s » cette nuit après la fermeture. Demain 16 h, la cloison aura sauté." % z.name)
+		Game.notify("Travaux", "Devis signé ! On attaque « %s » cette nuit après la fermeture. Demain 16 h, la cloison aura sauté." % z.name)
 		if hud and hud.world:
 			hud.world.rebuild_zone_walls()
 	ui.open_app(ui.app)

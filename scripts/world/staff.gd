@@ -10,7 +10,6 @@ var job: Dictionary = {}
 var hold_t := 0.0
 var home := Vector3.ZERO
 var _scan := 0.0
-var _gauge: Label3D
 
 
 func setup_staff(w: World, staff_id: String) -> void:
@@ -19,20 +18,9 @@ func setup_staff(w: World, staff_id: String) -> void:
 	role = staff_id
 	mind = null
 	speed = 3.0 if staff_id != "securite" else 3.6
-	avatar.tag.modulate = Color(0.6, 0.85, 1.0)
-	avatar.tag.visibility_range_end = 30.0
 	remove_from_group("holdable")
 	add_to_group("staff")
 	state = "idle"
-	_gauge = Label3D.new()
-	_gauge.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_gauge.no_depth_test = true
-	_gauge.font_size = 40
-	_gauge.outline_size = 10
-	_gauge.pixel_size = 0.005
-	_gauge.position.y = 2.35
-	_gauge.visible = false
-	add_child(_gauge)
 
 
 func _think(delta: float) -> void:
@@ -66,8 +54,6 @@ func _think(delta: float) -> void:
 			avatar.play("interact-right")
 			hold_t += delta
 			var t: float = float(job.time) * 1.35
-			_gauge.visible = true
-			_gauge.text = "%s %d%%" % [job.verb, int(hold_t / t * 100.0)]
 			if hold_t >= t:
 				job_target.hold_done(self, job)
 				_reset()
@@ -104,7 +90,6 @@ func _reset() -> void:
 	job_target = null
 	job = {}
 	state = "idle"
-	_gauge.visible = false
 	_has_dest = false
 	_look = Vector3.ZERO
 
@@ -117,7 +102,7 @@ func _find_job() -> void:
 	for s in get_tree().get_nodes_in_group("staff"):
 		if s != self and s.job_target:
 			claimed.append(s.job_target)
-	for n in get_tree().get_nodes_in_group("holdable"):
+	for n in get_tree().get_nodes_in_group("holdable") + get_tree().get_nodes_in_group("dirty_glass"):
 		if n in claimed or not n.is_inside_tree():
 			continue
 		var a: Dictionary = n.hold_action(self)

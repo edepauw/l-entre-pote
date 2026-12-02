@@ -25,8 +25,6 @@ var _down_first := 0
 var _wait := -1.0
 var _cam_z := START_Z
 var _hands: Array[Node3D] = []
-var _pop: Label3D
-var _pop_t := 0.0
 var _roll_t := 0.0
 
 
@@ -64,14 +62,6 @@ func _setup() -> void:
 		var h := make_hand(r)
 		cam.add_child(h)
 		_hands.append(h)
-	_pop = Label3D.new()
-	_pop.font_size = 110
-	_pop.outline_size = 18
-	_pop.pixel_size = 0.006
-	_pop.shaded = false
-	_pop.visible = false
-	_pop.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	add_child(_pop)
 	_reset_ball()
 
 
@@ -176,9 +166,6 @@ func _play(delta: float) -> void:
 			_next_ball()
 	for p in _pins:
 		_draw_pin(p, delta)
-	if _pop.visible:
-		_pop_t += delta
-		_pop.modulate.a = clampf(2.0 - _pop_t, 0.0, 1.0)
 
 
 func _knock(p: Array) -> void:
@@ -256,12 +243,8 @@ func _next_ball() -> void:
 		_finish()
 
 
-func _popup(text: String, c: Color) -> void:
-	_pop.text = text
-	_pop.modulate = c
-	_pop.position = Vector3(0, 1.2, -4.6)
-	_pop.visible = true
-	_pop_t = 0.0
+func _popup(text: String, _c: Color) -> void:
+	flash(text, 2.2)
 
 
 func _cleanup() -> void:

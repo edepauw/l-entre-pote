@@ -392,7 +392,7 @@ func _tool_plan(a: Vector3, b: Vector3) -> Dictionary:
 		"deck":
 			var dl := lv + 1
 			if World.wall_h() < 6.9:
-				return {"items": [], "cost": 0, "err": "Plafond trop bas pour un étage : fais-le rehausser en double hauteur (appli Les Gros Bras)"}
+				return {"items": [], "cost": 0, "err": "Plafond trop bas pour un étage : fais-le rehausser en double hauteur (appli Travaux)"}
 			if dl > 2:
 				return {"items": [], "cost": 0, "err": "Pas plus de deux étages : le toit est juste au-dessus"}
 			for c in _cells_rect(a, b):
@@ -419,7 +419,7 @@ func _tool_plan(a: Vector3, b: Vector3) -> Dictionary:
 					cost += int(Catalog.STRUCT[sid].price)
 		"stairs":
 			if World.wall_h() < 6.9:
-				return {"items": [], "cost": 0, "err": "Plafond trop bas pour un escalier : il faut la double hauteur (appli Les Gros Bras)"}
+				return {"items": [], "cost": 0, "err": "Plafond trop bas pour un escalier : il faut la double hauteur (appli Travaux)"}
 			var c0 := Vector2i(int(floor(b.x)), int(floor(b.z)))
 			var cells := st.stair_cells(lv, c0.x, c0.y, _stair_rot)
 			var all_ok := lv < 2
@@ -619,7 +619,7 @@ func _erase(a: Vector3, b: Vector3) -> void:
 		var p := _pick_placeable()
 		if p:
 			if p.id == "comptoir" and world.attractions().filter(func(x: Placeable) -> bool: return x.id == "comptoir").size() <= 1:
-				Game.toast.emit("Pas question de revendre le comptoir : c'est l'âme du bar !", UiTheme.BAD)
+				Game.toast.emit("Impossible de revendre le dernier comptoir", UiTheme.BAD)
 				return
 			refund = p.data.price * SELL_RATIO
 			if p.cash > 0:

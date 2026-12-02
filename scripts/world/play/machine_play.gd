@@ -15,6 +15,8 @@ var rival_name := ""
 var to_beat := -1
 var record := 0
 var record_who := ""
+var _flash := ""
+var _flash_t := 0.0
 var score := 0
 ## intro (the view moves in), play, result (score shown), leave (the view moves back).
 var phase := "intro"
@@ -130,8 +132,6 @@ func _ready() -> void:
 	face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	board.position = Vector3(0, 0, 0.006)
 	panel_at.add_child(board)
-	if machine._record_label:
-		machine._record_label.visible = false
 	var feet := machine.global_transform * stand_point()
 	player.global_position = Vector3(feet.x, player.global_position.y, feet.z)
 	player.velocity = Vector3.ZERO
@@ -182,8 +182,19 @@ func _fit_board() -> void:
 	board.scale = Vector3(s, s, 1)
 
 
+## Shows a short message (STRIKE, +50...) on the machine's own score panel for a moment,
+## like a real cabinet does, instead of text floating in the air.
+func flash(text: String, dur := 1.6) -> void:
+	_flash = text
+	_flash_t = dur
+
+
 func _board_full() -> String:
 	var top := ""
+	if _flash_t > 0.0:
+		_flash_t -= get_process_delta_time()
+		return _flash + "
+" + board_text()
 	match phase:
 		"intro": top = "PRÊT ?"
 		"result": top = "%d · %s" % [score, _verdict]

@@ -2,7 +2,9 @@ class_name Bar
 extends Node3D
 
 ## Everything that happens behind the zinc, on the counter model (props: bar/comptoir).
-## - three taps: pull the lever ([E] held) to fill the glass under the spout;
+## - take a clean glass from the mat ([E]), it comes into your hand;
+## - aim at the right tap and hold [E]: the glass goes under the spout, the lever is
+##   pulled; let go at the white line and the full glass comes back into your hand;
 ## - kegs under the counter feed the taps, they run dry and must be swapped;
 ## - clean glasses wait upside down on the mat, dirty ones come back to the sink.
 ## Local axes of the counter: +Z faces the clients, the bartender stands at -Z.
@@ -21,6 +23,7 @@ var _pouring := [false, false, false]
 var _streams: Array = []
 var _rack: Node3D
 var _pour_sfx := 0.0
+var _was_running := false
 
 
 static func of(world: Node) -> Bar:
@@ -66,6 +69,11 @@ func setup(model: Node3D) -> void:
 			p.index = i
 			p.position = Vector3(tap_x(i), 1.5, -0.02) if kind == "tap" else keg_pos(i) + Vector3(0, 0.45, 0)
 			add_child(p)
+	var mat_point := BarPoint.new()
+	mat_point.bar = self
+	mat_point.kind = "tapis"
+	mat_point.position = MAT + Vector3(-0.02, 0.12, 0.05)
+	add_child(mat_point)
 	var sink := BarPoint.new()
 	sink.bar = self
 	sink.kind = "plonge"
@@ -141,6 +149,8 @@ func available(d: String) -> bool:
 # ---------------------------------------------------------------- per-frame
 
 func _process(delta: float) -> void:
+	var running := false
+	var running_fill := 0.0
 	for i in 3:
 		var target: float = LEVER_PULL if _pouring[i] else 0.0
 		_pull[i] = move_toward(_pull[i], target, delta * 6.0)
@@ -148,8 +158,10 @@ func _process(delta: float) -> void:
 			(levers[i] as Node3D).rotation.x = _pull[i]
 		var st: MeshInstance3D = _streams[i]
 		var g: Glass = under[i]
-		st.visible = _pouring[i] and absf(_pull[i]) > 0.3
+		st.visible = _pouring[i] and absf(_pull[i]) > 0.3 and available(drink_of(i))
 		if st.visible:
+			running = true
+			running_fill = g.fill if g else 0.0
 			var top := 1.3
 			var bottom := 1.066 + (g.fill * Glass.H if g else 0.0)
 			st.scale.y = maxf(0.01, top - bottom)
@@ -160,22 +172,25 @@ func _process(delta: float) -> void:
 			m.albedo_color.a = 0.85
 			st.material_override = m
 		_pouring[i] = false
+	if running != _was_running or running:
+		Sfx.set_pour(running, running_fill)
+		_was_running = running
 
 
-## [E] held on a lever: pull it, fill the glass under the spout.
+## [E] held on a lever: the empty glass in hand goes under the spout, the lever is
+## pulled and the glass fills.
 func pour(i: int, delta: float, who: Node3D) -> void:
 	var d := drink_of(i)
 	if under[i] == null:
-		if Game.glasses_clean <= 0 or not available(d):
+		if not available(d) or who.get("carry") == null or who.carry.get("kind", "") != "verre" or who.carry.get("drink", "") != "":
 			return
-		_take_glass()
-		refresh()
+		who.carry = {}
 		var g := Glass.make(false, true)
 		g.set_drink(d)
 		g.position = Vector3(tap_x(i), 1.066, -0.04)
 		add_child(g)
 		under[i] = g
-		Sfx.play_at("click", g.global_position, 1.7, -8.0)
+		Sfx.play_at("click", g.global_position, 1.7, -12.0)
 	var g: Glass = under[i]
 	if g.drink != d and g.fill > 0.02:
 		return
@@ -197,10 +212,20 @@ func pour(i: int, delta: float, who: Node3D) -> void:
 				who.world.spawn_mess("flaque", who.global_position + (who.global_position.direction_to(g.global_position) * 0.4))
 	else:
 		g.set_fill(g.fill + add)
-	_pour_sfx -= delta
-	if _pour_sfx <= 0.0:
-		_pour_sfx = 0.4
-		Sfx.play_at("pour", g.global_position, randf_range(0.95, 1.1), -6.0)
+
+
+## [E] let go: the lever springs back. A glass poured enough (or overflowing) comes
+## straight back into the boss's hand; a short one stays under the tap to top up.
+func release(i: int, who: Node3D) -> void:
+	var g: Glass = under[i]
+	if g == null or who.get("carry") == null or not (who.carry as Dictionary).is_empty():
+		return
+	if g.fill < 0.6 and not g.get_meta("spilled", false):
+		return
+	who.carry = {"kind": "verre", "drink": g.drink, "fill": g.fill, "quality": quality(g)}
+	under[i] = null
+	g.queue_free()
+	Sfx.play_at("click", global_transform * Vector3(tap_x(i), 1.1, 0), 1.3, -14.0)
 
 
 func _sputter(i: int) -> void:
@@ -276,7 +301,7 @@ func _drain(d: String, amount: float) -> void:
 	if before >= 0.5 and keg_left(d) < 0.5:
 		Game.notify("Jean-Mi (habitué)", "Patron ! %s fait pschitt, le fût est vide ! Faut changer le fût sous le zinc." % Catalog.DRINKS[d].name.capitalize())
 	elif before >= 5.0 and keg_left(d) < 5.0:
-		Game.notify("Jean-Mi (habitué)", "Psst, il reste à peine 5 demis de %s. Pense à commander chez Brass'Express." % d)
+		Game.notify("Jean-Mi (habitué)", "Psst, il reste à peine 5 demis de %s. Pense à en commander dans l'appli Boissons." % d)
 
 
 func _take_glass() -> void:
@@ -297,15 +322,27 @@ func point_action(p: BarPoint, actor: Node) -> Dictionary:
 	match p.kind:
 		"tap":
 			var g: Glass = under[p.index]
-			if g and g.drink != d and g.fill > 0.02:
-				return {"text": "Il y a %s sous ce robinet : sers-la d'abord" % Catalog.DRINKS[g.drink].name, "job": "hint", "time": 1.0}
+			var c: Dictionary = actor.carry
 			if keg_left(d) < 0.0:
-				return {"text": "Pas de fût de %s branché sous le comptoir" % d, "job": "hint", "time": 1.0}
+				return {"text": "Robinet de %s : pas de fût branché" % d, "job": "hint", "time": 1.0}
 			if not available(d):
-				return {"text": "Le fût de %s est vide : débranche-le et mets-en un neuf" % d, "job": "hint", "time": 1.0}
-			if g == null and Game.glasses_clean <= 0:
-				return {"text": "Plus de verre propre : ramasse les verres sales et lave-les à la plonge", "job": "hint", "time": 1.0}
-			return {"text": "Tirer %s (lâche au trait blanc)" % dn, "job": "pour", "time": 9999.0}
+				return {"text": "Le fût de %s est vide : change-le sous le comptoir" % d, "job": "hint", "time": 1.0}
+			if g:
+				if not c.is_empty():
+					return {"text": "Un verre attend sous ce robinet", "job": "hint", "time": 1.0}
+				return {"text": "Finir de tirer %s" % dn, "job": "pour", "time": 9999.0}
+			if c.get("kind", "") == "verre" and c.get("drink", "") == "":
+				return {"text": "Tirer %s" % dn, "job": "pour", "time": 9999.0}
+			if c.get("kind", "") == "verre":
+				return {"text": "Tu as déjà un verre plein en main", "job": "hint", "time": 1.0}
+			return {"text": "Robinet de %s : prends d'abord un verre propre" % d, "job": "hint", "time": 1.0}
+		"tapis":
+			var c: Dictionary = actor.carry
+			if not c.is_empty():
+				return {}
+			if Game.glasses_clean <= 0:
+				return {"text": "Plus de verre propre : lave les sales à la plonge", "job": "hint", "time": 1.0}
+			return {"text": "Prendre un verre propre", "job": "take_glass", "time": 0.0}
 		"keg":
 			var left := keg_left(d)
 			var c: Dictionary = actor.carry
@@ -331,6 +368,12 @@ func point_action(p: BarPoint, actor: Node) -> Dictionary:
 func point_done(p: BarPoint, actor: Node, a: Dictionary) -> void:
 	var d := drink_of(p.index)
 	match a.job:
+		"take_glass":
+			if Game.glasses_clean > 0 and (actor.carry as Dictionary).is_empty():
+				_take_glass()
+				actor.carry = {"kind": "verre", "drink": "", "fill": 0.0}
+				Sfx.play_at("click", p.global_position, 1.9, -12.0)
+				refresh()
 		"keg_in":
 			actor.carry = {}
 			Game.kegs[d] = KEG_SERVINGS

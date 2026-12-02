@@ -9,6 +9,8 @@ var _pool: Array[AudioStreamPlayer] = []
 var _pool_idx := 0
 var brush_player: AudioStreamPlayer
 var hum_player: AudioStreamPlayer
+var pour_player: AudioStreamPlayer
+var _pour_target := 0.0
 var music_player: AudioStreamPlayer
 var _music_thread: Thread
 var _music_stream: AudioStreamWAV
@@ -36,6 +38,11 @@ func _ready() -> void:
 	brush_player.stream = _sounds["brush"]
 	brush_player.volume_db = -60.0
 	add_child(brush_player)
+	pour_player = AudioStreamPlayer.new()
+	pour_player.bus = "SFX"
+	pour_player.stream = _sounds["pour_loop"]
+	pour_player.volume_db = -60.0
+	add_child(pour_player)
 	hum_player = AudioStreamPlayer.new()
 	hum_player.bus = "SFX"
 	hum_player.stream = _sounds["hum"]
@@ -82,6 +89,13 @@ func _setup_buses() -> void:
 
 func _process(delta: float) -> void:
 	var cur := db_to_linear(brush_player.volume_db)
+	var pc := db_to_linear(pour_player.volume_db)
+	pc = move_toward(pc, _pour_target, delta * 2.5)
+	pour_player.volume_db = linear_to_db(maxf(pc, 0.0001))
+	if pc > 0.001 and not pour_player.playing:
+		pour_player.play()
+	elif pc <= 0.001 and pour_player.playing:
+		pour_player.stop()
 	cur = move_toward(cur, _brush_target, delta * 4.0)
 	brush_player.volume_db = linear_to_db(maxf(cur, 0.0001))
 	if cur > 0.001 and not brush_player.playing:
@@ -166,6 +180,12 @@ func play_var(name: String, spread := 0.08, volume_db := 0.0) -> void:
 func set_brush(amount: float, pitch := 1.0) -> void:
 	_brush_target = clampf(amount, 0.0, 1.0) * 0.55
 	brush_player.pitch_scale = pitch
+
+
+## The tap running: a soft loop that fades in and out, its pitch rising as the glass fills.
+func set_pour(on: bool, fill := 0.0) -> void:
+	_pour_target = 0.22 if on else 0.0
+	pour_player.pitch_scale = 0.9 + clampf(fill, 0.0, 1.0) * 0.35
 
 
 func set_hum(on: bool) -> void:
@@ -382,6 +402,25 @@ func _build_sounds() -> void:
 		y3 += (randf_range(-1.0, 1.0) - y3) * (0.05 + 0.1 * t)
 		b[i] = y3 * sin(PI * t / 0.8) * 0.9 + sin(TAU * (180.0 - 60.0 * t) * t) * 0.08
 	_sounds["pour"] = _wav(b)
+
+	# Beer running into a glass: soft hiss (no low rumble) and small bubbles, looped.
+	b = _buf(2.0)
+	var lo := 0.0
+	var hi := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		hi += (randf_range(-1.0, 1.0) - hi) * 0.35
+		lo += (hi - lo) * 0.04
+		b[i] = (hi - lo) * 0.18 * (0.85 + 0.15 * sin(TAU * 3.0 * t))
+	for k in 34:
+		var st := randf_range(0.0, 1.9)
+		var f0 := randf_range(500.0, 900.0)
+		_tone(b, st, randf_range(0.025, 0.05), f0, f0 * 1.6, 0.05)
+	var xf := 600
+	for i in xf:
+		var k := float(i) / xf
+		b[i] = lerpf(b[b.size() - xf + i], b[i], k)
+	_sounds["pour_loop"] = _wav(b, true)
 
 	b = _buf(1.2)
 	for k in 6:

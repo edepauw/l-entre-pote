@@ -8,124 +8,124 @@ extends RefCounted
 ## model: "kit/file" Kenney model, or "proc:<name>" built in code (see Props).
 const ITEMS := {
 	"comptoir": {
-		"name": "Le Zinc-Zinc", "desc": "Le comptoir du bar. Un demi, un café, une limonade : ça tinte dans la caisse.",
-		"kind": "attraction", "price": 0, "level": 0, "model": "proc:comptoir", "size": Vector2(3.6, 1.0), "height": 1.1,
+		"name": "Comptoir", "desc": "Le comptoir du bar, avec sa tireuse à trois becs. Les clients y commandent à boire.",
+		"kind": "attraction", "price": 260, "level": 0, "model": "proc:comptoir", "size": Vector2(3.6, 1.0), "height": 1.1,
 		"earn": 3, "use_time": 7.0, "slots": 3, "cap": 60, "wear": 1.5, "mess": 0.35, "messes": ["verre", "flaque"],
 		"anim": "interact-right", "fun": 1.0, "serves": {"soif": 70},
 	},
 	# --- Besoins : on y va parce qu'il le faut, pas pour s'amuser (ne compte pas comme un tour).
 	"toilettes": {
-		"name": "Le Petit Coin Coin", "desc": "Des toilettes. Plus la bière coule, plus elles deviennent indispensables… et sales.",
+		"name": "Toilettes", "desc": "Des toilettes. Indispensables quand la bière coule, à nettoyer souvent.",
 		"kind": "attraction", "price": 300, "level": 0, "model": "furniture/toilet", "scale": 2.4, "size": Vector2(0.9, 1.1),
 		"earn": 0, "use_time": 6.0, "slots": 1, "cap": 1, "wear": 6.0, "mess": 0.1, "messes": ["flaque"],
 		"anim": "idle", "fun": 0.0, "serves": {"vessie": 100}, "need_only": true, "upkeep": "menage",
 		"alert_broken": "BOUCHÉES", "alert_wear": "C'EST SALE",
 	},
 	"distrib_snack": {
-		"name": "Le Snack-Attaque", "desc": "Distributeur de chips et de barres chocolatées. Ça cale un creux, ça rapporte, ça miette.",
+		"name": "Distributeur de snacks", "desc": "Chips et barres chocolatées. Calme la faim des clients, laisse des miettes.",
 		"kind": "attraction", "price": 500, "level": 0, "model": "arcade/vending-machine", "scale": 2.6, "size": Vector2(1.3, 1.2),
 		"earn": 2, "use_time": 4.0, "slots": 1, "cap": 40, "wear": 2.0, "mess": 0.45, "messes": ["chips"],
 		"anim": "interact-right", "fun": 0.5, "serves": {"faim": 60}, "label": "SNACKS",
 	},
 	"jukebox": {
-		"name": "Le Juke-Box Office", "desc": "Un juke-box à pièces. Une chanson, un verre, et tout le bar chante faux.",
+		"name": "Juke-box", "desc": "Un juke-box à pièces. Les clients choisissent la musique.",
 		"kind": "attraction", "price": 350, "level": 0, "model": "proc:jukebox", "size": Vector2(1.0, 0.7),
 		"earn": 2, "use_time": 4.0, "slots": 1, "cap": 30, "wear": 1.0, "mess": 0.4, "messes": ["verre", "flaque"],
 		"anim": "interact-left", "fun": 0.6,
 	},
 	"poing": {
-		"name": "Le Coup de Poing Final", "desc": "Machine à coup de poing. Les costauds frappent, la machine encaisse… jusqu'à un certain point.",
+		"name": "Machine à coup de poing", "desc": "On frappe le punching-ball, la machine affiche la force. S'use vite.",
 		"kind": "attraction", "price": 450, "level": 0, "model": "proc:poing", "size": Vector2(1.1, 1.0),
 		"earn": 2, "use_time": 4.0, "slots": 1, "cap": 40, "wear": 7.0, "mess": 0.1, "messes": ["chips"],
 		"anim": "attack-melee-right", "fun": 1.2,
 	},
 	"billard": {
-		"name": "La Queue de Bill'Art", "desc": "Un billard au tapis vert pomme. Deux joueurs, beaucoup de mauvaise foi.",
+		"name": "Billard", "desc": "Une table de billard pour deux joueurs.",
 		"kind": "attraction", "price": 900, "level": 1, "model": "proc:billard", "size": Vector2(2.6, 1.6),
 		"earn": 5, "use_time": 16.0, "slots": 2, "cap": 80, "wear": 3.0, "mess": 0.3, "messes": ["verre", "chips"],
 		"anim": "holding-both", "fun": 1.5,
 	},
 	"babyfoot": {
-		"name": "Le Baby-Fou", "desc": "Baby-foot. Les pissettes sont interdites, mais personne ne respecte la règle.",
+		"name": "Baby-foot", "desc": "Un baby-foot pour deux joueurs.",
 		"kind": "attraction", "price": 650, "level": 1, "model": "proc:babyfoot", "size": Vector2(1.7, 1.2),
 		"earn": 3, "use_time": 10.0, "slots": 2, "cap": 50, "wear": 4.0, "mess": 0.2, "messes": ["chips", "flaque"],
 		"anim": "holding-both", "fun": 1.3,
 	},
 	"flipper": {
-		"name": "Le Flipper Flippé", "desc": "Un flipper qui fait plus de bruit que tout le quartier réuni.",
+		"name": "Flipper", "desc": "Un flipper électrique, une bille à la fois.",
 		"kind": "attraction", "price": 700, "level": 2, "model": "arcade/pinball", "scale": 2.6, "size": Vector2(1.3, 2.0),
 		"earn": 3, "use_time": 8.0, "slots": 1, "cap": 50, "wear": 4.5, "mess": 0.15, "messes": ["chips"],
 		"anim": "holding-both", "fun": 1.3,
 	},
 	"borne": {
-		"name": "La Borne d'Arcadie", "desc": "Une borne d'arcade rétro. Le high score appartient à un certain « Jean-Mi ».",
+		"name": "Borne d'arcade", "desc": "Une borne d'arcade avec un jeu de casse-briques.",
 		"kind": "attraction", "price": 750, "level": 2, "model": "arcade/arcade-machine", "scale": 2.6, "size": Vector2(1.1, 1.4),
 		"earn": 3, "use_time": 9.0, "slots": 1, "cap": 50, "wear": 3.5, "mess": 0.2, "messes": ["chips", "gum"],
 		"anim": "holding-both", "fun": 1.3,
 	},
 	"pince": {
-		"name": "Pince-Mi Pince-Moi", "desc": "Machine à pince. Personne n'a jamais rien gagné. Elle rapporte gros.",
+		"name": "Machine à pince", "desc": "Une machine à peluches : on guide la pince, on attrape un lot.",
 		"kind": "attraction", "price": 950, "level": 3, "model": "arcade/claw-machine", "scale": 2.6, "size": Vector2(1.7, 1.8),
 		"earn": 4, "use_time": 6.0, "slots": 1, "cap": 70, "wear": 3.0, "mess": 0.1, "messes": ["gum"],
 		"anim": "interact-right", "fun": 1.1,
 	},
 	"fletchettes": {
-		"name": "Cible-Moi Si Tu Peux", "desc": "Fléchettes électroniques. Visez le centre, pas le patron.",
+		"name": "Cible de fléchettes", "desc": "Une cible électronique, trois fléchettes par partie, deux joueurs.",
 		"kind": "attraction", "price": 500, "level": 3, "model": "proc:flechettes", "size": Vector2(1.2, 0.5),
 		"earn": 2, "use_time": 7.0, "slots": 2, "cap": 40, "wear": 2.0, "mess": 0.25, "messes": ["verre"],
 		"anim": "holding-right-shoot", "fun": 1.1,
 	},
 	"airhockey": {
-		"name": "L'Air de Rien", "desc": "Air hockey. Le palet vole, les doigts aussi.",
+		"name": "Air hockey", "desc": "Une table d'air hockey pour deux joueurs.",
 		"kind": "attraction", "price": 1300, "level": 4, "model": "arcade/air-hockey", "scale": 2.6, "size": Vector2(2.6, 1.8),
 		"earn": 5, "use_time": 10.0, "slots": 2, "cap": 80, "wear": 4.0, "mess": 0.2, "messes": ["flaque"],
 		"anim": "holding-right", "fun": 1.4,
 	},
 	"canap": {
-		"name": "Canap' Diem", "desc": "Coin canapé avec télé et console. On cueille le jour… et la manette.",
+		"name": "Coin console", "desc": "Un canapé, une télé et une console de course pour trois joueurs.",
 		"kind": "attraction", "price": 1100, "level": 4, "model": "proc:canap", "size": Vector2(2.6, 2.4),
 		"earn": 4, "use_time": 18.0, "slots": 3, "cap": 90, "wear": 1.5, "mess": 0.5, "messes": ["chips", "flaque", "verre"],
 		"anim": "sit", "fun": 1.4,
 	},
 	"basket": {
-		"name": "Le Panier Percé", "desc": "Lancer de ballons au panier. Le compteur s'affole, le portefeuille aussi.",
+		"name": "Jeu de basket", "desc": "Lancers au panier chronométrés.",
 		"kind": "attraction", "price": 1500, "level": 5, "model": "arcade/basketball-game", "scale": 2.6, "size": Vector2(1.7, 2.6),
 		"earn": 5, "use_time": 8.0, "slots": 1, "cap": 80, "wear": 4.0, "mess": 0.15, "messes": ["flaque"],
 		"anim": "holding-right-shoot", "fun": 1.4,
 	},
 	"danse": {
-		"name": "La Dance Révolution Française", "desc": "Tapis de danse. Les pieds suivent les flèches, la dignité suit la sortie.",
+		"name": "Tapis de danse", "desc": "Les pieds suivent les flèches à l'écran.",
 		"kind": "attraction", "price": 1800, "level": 6, "model": "arcade/dance-machine", "scale": 2.6, "size": Vector2(1.9, 2.7),
 		"earn": 6, "use_time": 10.0, "slots": 1, "cap": 90, "wear": 4.0, "mess": 0.3, "messes": ["flaque"],
 		"anim": "emote-yes", "fun": 1.6,
 	},
 	"bowling": {
-		"name": "Le Bowl d'Air", "desc": "Une vraie piste de bowling. Strike garanti ou presque. Prévoir de la place.",
+		"name": "Piste de bowling", "desc": "Une piste de bowling complète. Prend beaucoup de place.",
 		"kind": "attraction", "price": 4200, "level": 7, "model": "proc:bowling", "size": Vector2(2.2, 13.0),
 		"earn": 9, "use_time": 20.0, "slots": 3, "cap": 160, "wear": 2.5, "mess": 0.35, "messes": ["chips", "verre", "flaque"],
 		"anim": "holding-right-shoot", "fun": 2.0,
 	},
 	# --- Déco : rend les clients heureux autour ---
-	"etagere": {"name": "L'Étagère à Gnôle", "desc": "Des bouteilles de toutes les couleurs devant un grand miroir. Le cœur d'un vrai bar.", "kind": "deco", "price": 400, "level": 0, "model": "proc:etagere", "size": Vector2(2.4, 0.45), "ambiance": 1.5},
+	"etagere": {"name": "Étagère à bouteilles", "desc": "Des bouteilles devant un grand miroir, derrière le comptoir.", "kind": "deco", "price": 400, "level": 0, "model": "proc:etagere", "size": Vector2(2.4, 0.45), "ambiance": 1.5},
 	"fut_blonde": {"name": "Fût de blonde", "desc": "30 demis de blonde. À brancher sous le comptoir.", "kind": "boisson", "price": 45, "level": 0, "drink": "blonde"},
-	"fut_ambree": {"name": "Fût d'ambrée", "desc": "30 demis d'ambrée, pour les connaisseurs.", "kind": "boisson", "price": 55, "level": 0, "drink": "ambree"},
-	"fut_limonade": {"name": "Fût de limonade", "desc": "30 verres de limonade. Les enfants et les chauffeurs vous remercient.", "kind": "boisson", "price": 25, "level": 0, "drink": "limonade"},
-	"verres": {"name": "Carton de 6 verres", "desc": "Six verres à bière tout neufs. Ils finiront sous une table.", "kind": "boisson", "price": 18, "level": 0, "glasses": 6},
-	"mange_debout": {"name": "Le Mange-Debout", "desc": "Table haute pour deux. On y pose son verre et on refait le monde.", "kind": "deco", "price": 90, "level": 0, "model": "deco/mange_debout", "scale": 1.0, "size": Vector2(0.8, 0.8), "ambiance": 0.4, "standing": 2},
+	"fut_ambree": {"name": "Fût d'ambrée", "desc": "30 demis d'ambrée. À brancher sous le comptoir.", "kind": "boisson", "price": 55, "level": 0, "drink": "ambree"},
+	"fut_limonade": {"name": "Fût de limonade", "desc": "30 verres de limonade. À brancher sous le comptoir.", "kind": "boisson", "price": 25, "level": 0, "drink": "limonade"},
+	"verres": {"name": "Carton de 6 verres", "desc": "Six verres à bière neufs.", "kind": "boisson", "price": 18, "level": 0, "glasses": 6},
+	"mange_debout": {"name": "Mange-debout", "desc": "Table haute pour deux, on y pose son verre.", "kind": "deco", "price": 90, "level": 0, "model": "deco/mange_debout", "scale": 1.0, "size": Vector2(0.8, 0.8), "ambiance": 0.4, "standing": 2},
 	"cartons": {"name": "Pile de cartons", "desc": "Laissée par l'ancien proprio. Moche.", "kind": "deco", "price": 0, "level": 99, "model": "deco/cartons", "scale": 1.0, "size": Vector2(1.9, 1.3), "ambiance": -2.0, "junk": true},
-	"plante": {"name": "La Plante Verte de Rire", "desc": "Une plante en pot. Elle écoute les clients sans juger.", "kind": "deco", "price": 60, "level": 0, "model": "furniture/pottedPlant", "scale": 2.4, "ambiance": 1.0},
-	"tabouret": {"name": "Le Tabouret de Soi", "desc": "Tabouret de bar. Confort discutable, style indiscutable.", "kind": "deco", "price": 40, "level": 0, "model": "furniture/stoolBar", "scale": 2.4, "ambiance": 0.5},
-	"table": {"name": "La Table de Multiplication", "desc": "Table ronde. On y pose les verres, et parfois les coudes.", "kind": "deco", "price": 120, "level": 0, "model": "furniture/tableRound", "scale": 2.0, "ambiance": 1.0},
-	"poubelle": {"name": "La Poubelle la Vie", "desc": "Les clients proches y jettent leurs déchets au lieu du sol (enfin, parfois).", "kind": "trash", "price": 80, "level": 0, "model": "furniture/trashcan", "scale": 2.4, "ambiance": 0.0},
-	"lampe": {"name": "La Lampe à Huile de Coude", "desc": "Lampadaire chaleureux. Indispensable une fois la nuit tombée.", "kind": "deco", "price": 90, "level": 0, "model": "furniture/lampRoundFloor", "scale": 2.4, "ambiance": 1.0, "light": Color(1.0, 0.75, 0.45)},
-	"neon_rose": {"name": "Le Néon-Bulle Rose", "desc": "Un néon qui fait « bzzz ». Très joli la nuit.", "kind": "deco", "price": 150, "level": 1, "model": "proc:neon", "size": Vector2(1.4, 0.3), "ambiance": 2.0, "light": Color(1.0, 0.3, 0.7)},
-	"neon_bleu": {"name": "Le Néon-Bulle Bleu", "desc": "Le même, en plus froid. Ambiance after.", "kind": "deco", "price": 150, "level": 1, "model": "proc:neon", "size": Vector2(1.4, 0.3), "ambiance": 2.0, "light": Color(0.3, 0.6, 1.0)},
-	"enceinte": {"name": "L'Enceinte Acoustique de Faire", "desc": "Une enceinte. Le son monte, l'ambiance aussi.", "kind": "deco", "price": 200, "level": 1, "model": "furniture/speaker", "scale": 2.4, "ambiance": 2.0},
-	"canape": {"name": "Le Sofa-Mille", "desc": "Canapé d'attente. Les clients s'y affalent entre deux parties.", "kind": "deco", "price": 260, "level": 2, "model": "furniture/loungeSofa", "scale": 2.4, "ambiance": 1.5},
-	"tapis": {"name": "Le Tapis Volant de Bureau", "desc": "Un grand tapis. Cache les taches d'avant.", "kind": "deco", "price": 110, "level": 2, "model": "furniture/rugRounded", "scale": 2.4, "ambiance": 1.0, "flat": true},
-	"distrib": {"name": "La Machine à Sous-Bocks", "desc": "Distributeur de boissons. Rapporte un peu, sans personne derrière.", "kind": "attraction", "price": 550, "level": 2, "model": "arcade/vending-machine", "scale": 2.6, "size": Vector2(1.3, 1.2), "earn": 2, "use_time": 3.0, "slots": 1, "cap": 40, "wear": 2.0, "mess": 0.3, "messes": ["canette"], "anim": "interact-right", "fun": 0.6, "serves": {"soif": 50}},
-	"palmier": {"name": "Le Palmier Arès", "desc": "Une grande plante tropicale. Vacances garanties dans un hangar.", "kind": "deco", "price": 180, "level": 3, "model": "proc:palmier", "size": Vector2(1.0, 1.0), "ambiance": 2.0},
-	"boule": {"name": "La Boule à Facettes de Bœuf", "desc": "Boule disco. Les danseurs l'adorent, les épileptiques un peu moins.", "kind": "deco", "price": 400, "level": 5, "model": "proc:disco", "size": Vector2(0.8, 0.8), "ambiance": 3.5, "light": Color(1.0, 1.0, 1.0)},
+	"plante": {"name": "Plante en pot", "desc": "Une plante verte.", "kind": "deco", "price": 60, "level": 0, "model": "furniture/pottedPlant", "scale": 2.4, "ambiance": 1.0},
+	"tabouret": {"name": "Tabouret de bar", "desc": "Un tabouret haut.", "kind": "deco", "price": 40, "level": 0, "model": "furniture/stoolBar", "scale": 2.4, "ambiance": 0.5},
+	"table": {"name": "Table ronde", "desc": "Une table ronde. Les clients y posent leurs verres.", "kind": "deco", "price": 120, "level": 0, "model": "furniture/tableRound", "scale": 2.0, "ambiance": 1.0},
+	"poubelle": {"name": "Poubelle", "desc": "Les clients proches y jettent leurs déchets au lieu du sol.", "kind": "trash", "price": 80, "level": 0, "model": "furniture/trashcan", "scale": 2.4, "ambiance": 0.0},
+	"lampe": {"name": "Lampadaire", "desc": "Lampadaire à lumière chaude.", "kind": "deco", "price": 90, "level": 0, "model": "furniture/lampRoundFloor", "scale": 2.4, "ambiance": 1.0, "light": Color(1.0, 0.75, 0.45)},
+	"neon_rose": {"name": "Néon rose", "desc": "Un néon rose, joli la nuit.", "kind": "deco", "price": 150, "level": 1, "model": "proc:neon", "size": Vector2(1.4, 0.3), "ambiance": 2.0, "light": Color(1.0, 0.3, 0.7)},
+	"neon_bleu": {"name": "Néon bleu", "desc": "Un néon bleu, joli la nuit.", "kind": "deco", "price": 150, "level": 1, "model": "proc:neon", "size": Vector2(1.4, 0.3), "ambiance": 2.0, "light": Color(0.3, 0.6, 1.0)},
+	"enceinte": {"name": "Enceinte", "desc": "Une enceinte, la musique porte plus loin.", "kind": "deco", "price": 200, "level": 1, "model": "furniture/speaker", "scale": 2.4, "ambiance": 2.0},
+	"canape": {"name": "Canapé", "desc": "Les clients s'y assoient entre deux parties.", "kind": "deco", "price": 260, "level": 2, "model": "furniture/loungeSofa", "scale": 2.4, "ambiance": 1.5},
+	"tapis": {"name": "Grand tapis", "desc": "Un grand tapis.", "kind": "deco", "price": 110, "level": 2, "model": "furniture/rugRounded", "scale": 2.4, "ambiance": 1.0, "flat": true},
+	"distrib": {"name": "Distributeur de boissons", "desc": "Vend des canettes tout seul, rapporte un peu.", "kind": "attraction", "price": 550, "level": 2, "model": "arcade/vending-machine", "scale": 2.6, "size": Vector2(1.3, 1.2), "earn": 2, "use_time": 3.0, "slots": 1, "cap": 40, "wear": 2.0, "mess": 0.3, "messes": ["canette"], "anim": "interact-right", "fun": 0.6, "serves": {"soif": 50}},
+	"palmier": {"name": "Palmier en pot", "desc": "Une grande plante tropicale.", "kind": "deco", "price": 180, "level": 3, "model": "proc:palmier", "size": Vector2(1.0, 1.0), "ambiance": 2.0},
+	"boule": {"name": "Boule à facettes", "desc": "Boule disco qui tourne et colore la salle.", "kind": "deco", "price": 400, "level": 5, "model": "proc:disco", "size": Vector2(0.8, 0.8), "ambiance": 3.5, "light": Color(1.0, 1.0, 1.0)},
 }
 
 ## Structure pieces, sold per grid cell / edge in build mode.
@@ -168,12 +168,12 @@ const WALLPAPERS := {
 		"surf": {"pattern": 7, "a": Color(0.13, 0.17, 0.33), "b": Color(0.95, 0.78, 0.32), "j": Color(1, 0.92, 0.6), "cell": Vector2(0.42, 0.42), "rough": 0.6}},
 }
 
-## False ceiling of the room: height bought from the Gros Bras, one step at a time.
+## False ceiling of the room: height bought from the Travaux, one step at a time.
 const CEILINGS := [
 	{"h": 3.2, "name": "Plafond bas", "appeal": -1.0, "cost": 0, "desc": "On se cogne presque. Ça fait cave."},
-	{"h": 4.2, "name": "Plafond classique", "appeal": 0.5, "cost": 800, "desc": "Une vraie hauteur de bistrot, on respire."},
-	{"h": 5.4, "name": "Plafond haut", "appeal": 1.5, "cost": 1800, "desc": "Volume de brasserie parisienne. Les clients adorent."},
-	{"h": 7.0, "name": "Double hauteur", "appeal": 2.5, "cost": 3500, "desc": "Une salle immense : de quoi construire une mezzanine à l'étage."},
+	{"h": 4.2, "name": "Plafond classique", "appeal": 0.5, "cost": 2500, "desc": "Une vraie hauteur de bistrot, on respire."},
+	{"h": 5.4, "name": "Plafond haut", "appeal": 1.5, "cost": 6000, "desc": "Volume de brasserie parisienne. Les clients adorent."},
+	{"h": 7.0, "name": "Double hauteur", "appeal": 2.5, "cost": 12000, "desc": "Une salle immense : de quoi construire une mezzanine à l'étage."},
 ]
 
 ## What the evening reviews talk about.
@@ -240,31 +240,29 @@ const COMPLAINT_LABELS := {
 
 ## Staff, unlocked by reputation level. Salary is paid each night.
 const STAFF := {
-	"caisse": {"name": "Sophie Nances", "job": "Employée", "desc": "Fait le tour des machines et récupère l'argent.", "salary": 60, "level": 2, "model": "pote-sophie"},
-	"menage": {"name": "Serge Pillière", "job": "Agent de nettoyage", "desc": "Nettoie tout ce que les clients salissent.", "salary": 55, "level": 3, "model": "pote-serge"},
-	"maintenance": {"name": "Gégé Laclé", "job": "Agent de maintenance", "desc": "Entretient et répare les machines.", "salary": 70, "level": 4, "model": "pote-gege"},
-	"securite": {"name": "Bruno Videur", "job": "Sécurité", "desc": "Sort les fauteurs de troubles et ramasse les KO.", "salary": 90, "level": 5, "model": "pote-bruno"},
+	"caisse": {"name": "Sophie", "job": "Serveuse", "desc": "Sert les clients au comptoir et récupère l'argent des machines.", "salary": 60, "level": 2, "model": "pote-sophie"},
+	"menage": {"name": "Serge", "job": "Agent de nettoyage", "desc": "Nettoie tout ce que les clients salissent.", "salary": 55, "level": 3, "model": "pote-serge"},
+	"maintenance": {"name": "Gérard", "job": "Agent de maintenance", "desc": "Entretient et répare les machines.", "salary": 70, "level": 4, "model": "pote-gege"},
+	"securite": {"name": "Bruno", "job": "Sécurité", "desc": "Sort les fauteurs de troubles et ramasse les KO.", "salary": 90, "level": 5, "model": "pote-bruno"},
 }
 
 ## Reputation levels: points needed and a title.
 const LEVELS := [
-	[0, "Le rade du coin"],
-	[60, "Le troquet qui bouge"],
-	[180, "La guinguette du hangar"],
-	[380, "Le repaire des potes"],
-	[680, "La salle des fêtes foraines"],
-	[1100, "Le palais du n'importe quoi"],
-	[1700, "La cathédrale du fun"],
-	[2500, "Le temple du loisir"],
-	[3600, "L'Entre-Potes légendaire"],
+	[0, "Bar de quartier"],
+	[60, "Bar animé"],
+	[180, "Bar connu"],
+	[380, "Bar réputé"],
+	[680, "Salle de jeux"],
+	[1100, "Grande salle de jeux"],
+	[1700, "Complexe de loisirs"],
+	[2500, "Lieu incontournable"],
+	[3600, "Légende de la ville"],
 ]
 
 const CLIENT_NAMES := [
-	"Jean Bonneau", "Claire Voyante", "Marc Assin", "Gérard Menvussa", "Sarah Croche", "Alain Térieur",
-	"Alex Térieur", "Jean Peuplus", "Paul Ochon", "Annie Versaire", "Laurent Outan", "Justin Ptipeu",
-	"Sam Suffit", "Yves Remord", "Larry Golade", "Otto Mobile", "Pierre Kiroul", "Agathe Zeblouse",
-	"Jacques Célère", "Mélanie Zette", "Sophie Stiquée", "Ella Fatigue", "Gédéon Ledos", "Jean Registre",
-	"Lucie Fer", "Henri Golo", "Rémi Fasol", "Elsa Lamenthe", "Djamel Dacier", "Odile Igence",
+	"Julien", "Claire", "Marc", "Gérard", "Sarah", "Alain", "Nadia", "Paul", "Annie", "Laurent",
+	"Justine", "Samir", "Yves", "Léa", "Thomas", "Pierre", "Agathe", "Jacques", "Mélanie", "Sophie",
+	"Karim", "Élodie", "Hugo", "Camille", "Lucie", "Henri", "Rémi", "Elsa", "Djamel", "Odile",
 ]
 
 ## Phone flavour.
@@ -274,13 +272,13 @@ const MUM_TEXTS := [
 	"J'ai vu ton bar sur internet ! Enfin je crois. C'est bien le hangar gris ?", "Ton père dit que le billard c'est un bon investissement. Il veut jouer gratuit.",
 ]
 const WELCOME := [
-	["Tonton Roger", "Salut fiston ! Le bar est à toi maintenant. Je t'ai laissé un fût de blonde et un de limonade sous le zinc, et 10 verres."],
-	["Tonton Roger", "Quand un fût est vide : tu le débranches, tu le jettes, et tu en commandes chez Brass'Express. Et lave tes verres, bon sang."],
-	["Tonton Roger", "Je te préviens, c'est pas joli-joli : crépi moisi et béton nu. Les clients aiment la déco, ils restent plus longtemps dans un bel endroit. Touche [B] : Papier peint mur par mur, et Sols."],
+	["Tonton Roger", "Salut fiston ! Le local est à toi. Il est vide : commande un comptoir dans l'appli Matériel et un fût dans l'appli Boissons, aujourd'hui ils livrent tout de suite. Je t'ai laissé 6 verres."],
+	["Tonton Roger", "Quand un fût est vide : tu le débranches, tu le jettes, et tu en commandes un autre. Et lave tes verres, bon sang."],
+	["Tonton Roger", "Je te préviens, c'est pas joli-joli : crépi moisi et béton nu. Les clients aiment la déco, ils restent plus longtemps dans un bel endroit. En mode construction tu peux changer le papier peint et les sols."],
 	["Tonton Roger", "Ah, et tourne la pancarte OUVERT, sinon personne vient. Je te fais confiance. Bises, Roger."],
 ]
 
-const TROUBLE_NAMES := ["Ray Volté", "Al Kolo", "Rocky Bal-Boum", "Bob Agarre", "Jean-Mi Lébouteil", "Kévin Tamarre", "Teddy Fficile", "Gaston Lagaffe-Pas"]
+const TROUBLE_NAMES := ["Rayan", "Alex", "Rocky", "Bob", "Jean-Michel", "Kévin", "Teddy", "Gaston"]
 
 ## What clients ask for at the bar, poured at the tap tower of the zinc.
 ## tap: index of the tap on the counter (0 red, 1 blue, 2 yellow handle).
@@ -336,23 +334,23 @@ const MESS := {
 ## sign: where the price board stands (position, rotation) when the default spot would be
 ## inside another closed zone.
 const ZONES := [
-	{"id": "z_arriere", "name": "L'arrière-boutique", "rect": Rect2(-10.5, -2, 8, 7.5), "cost": 150,
+	{"id": "z_arriere", "name": "L'arrière-boutique", "rect": Rect2(-10.5, -2, 8, 7.5), "cost": 2500,
 		"sign": [Vector3(-9.7, 0, 5.85), 0.0],
-		"desc": "Derrière le zinc, la réserve de l'ancien proprio. Assez de place pour un billard."},
-	{"id": "z_ouest", "name": "Le coin des fûts rouillés", "rect": Rect2(-18, -2, 7.5, 14), "cost": 250,
+		"desc": "Derrière le comptoir, l'ancienne réserve. Assez de place pour un billard."},
+	{"id": "z_ouest", "name": "Côté ouest", "rect": Rect2(-18, -2, 7.5, 14), "cost": 3500,
 		"sign": [Vector3(-10.15, 0, 9.6), PI / 2],
-		"desc": "Des fûts vides et des caisses de limonade périmée. Tout le côté ouest, jusqu'aux vitrines."},
-	{"id": "z_atelier", "name": "L'atelier de Tonton", "rect": Rect2(-2.5, -2, 8.5, 14), "cost": 400,
+		"desc": "Tout le côté ouest jusqu'aux vitrines, encombré de vieux fûts."},
+	{"id": "z_atelier", "name": "L'atelier", "rect": Rect2(-2.5, -2, 8.5, 14), "cost": 5000,
 		"sign": [Vector3(-2.85, 0, 7.6), -PI / 2],
-		"desc": "L'établi de Tonton Roger, ses outils et sa vieille mobylette. Une belle salle avec vitrine."},
-	{"id": "z_nord", "name": "Le coin des palettes", "rect": Rect2(-17, -11, 12, 9), "cost": 300,
-		"desc": "Des palettes empilées jusqu'au plafond. Derrière, de la place pour un billard."},
-	{"id": "z_centre", "name": "Le cimetière à cartons", "rect": Rect2(-5, -11, 11, 9), "cost": 600,
-		"desc": "Mille cartons vides que personne n'a jamais ouverts. Bientôt ta salle de jeux ?"},
-	{"id": "z_est", "name": "L'allée des bâches", "rect": Rect2(6, -11, 11, 9), "cost": 1000,
-		"desc": "Des bâches, des bidons, et une odeur de garage. Assez grand pour un bowling."},
-	{"id": "z_sudest", "name": "Le fond du hangar", "rect": Rect2(6, -2, 11, 13), "cost": 1600,
-		"desc": "Tout le côté est, avec ses grandes vitres. De quoi doubler la surface du bar."},
+		"desc": "L'ancien atelier de Tonton Roger, avec une vitrine sur la rue."},
+	{"id": "z_nord", "name": "Fond nord-ouest", "rect": Rect2(-17, -11, 12, 9), "cost": 4500,
+		"desc": "Rempli de palettes. De la place pour un billard."},
+	{"id": "z_centre", "name": "Fond nord", "rect": Rect2(-5, -11, 11, 9), "cost": 8000,
+		"desc": "Rempli de cartons vides. Grande salle au milieu du hangar."},
+	{"id": "z_est", "name": "Fond nord-est", "rect": Rect2(6, -11, 11, 9), "cost": 12000,
+		"desc": "Bâches et bidons. Assez long pour une piste de bowling."},
+	{"id": "z_sudest", "name": "Côté est", "rect": Rect2(6, -2, 11, 13), "cost": 18000,
+		"desc": "Tout le côté est, avec ses grandes vitres. Double la surface du bar."},
 ]
 
 
@@ -393,7 +391,7 @@ const CONDITIONS := {
 	"hs": {"name": "À réparer", "mult": 0.3, "wear": 100.0, "rate": 1.5, "color": Color(0.85, 0.25, 0.2),
 		"desc": "En panne à l'arrivée : il faudra le réparer avant de gagner un sou."},
 }
-## New, from the "Le Bon Coup Pro" catalogue: always there, but dearer.
+## New, from the "Matériel neuf" catalogue: always there, but dearer.
 const NEW_MARKUP := 1.35
 const SELLERS := ["Gégé59", "Brocante_Lulu", "JeanMi_du_Nord", "Mamie Arcade", "Le Roi du Flip", "DédéDéstock", "Sylvie_Vintage", "BarAvendre62", "Tonton_Flipper", "Karine_Débarras"]
 

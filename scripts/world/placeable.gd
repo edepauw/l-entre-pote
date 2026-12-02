@@ -21,13 +21,13 @@ var reliability := 1.0
 ## Best score on this machine and who holds it ("Patron" or a client's name).
 var record := 0
 var record_who := ""
-var _record_label: Label3D
 var broken := false
 var light: Light3D
 var _coins: Node3D
-var _alert: Label3D
+var _flies: Node3D
+var _shake_t := 0.0
+var _rattle := 0.0
 var _smoke: GPUParticles3D
-var _bob := 0.0
 var _punch := 0.0
 
 
@@ -78,25 +78,6 @@ func _build() -> void:
 		if id == "comptoir":
 			_coins.position = Vector3(1.2, 1.32, 0.2)
 		add_child(_coins)
-		_alert = Label3D.new()
-		_alert.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		_alert.no_depth_test = true
-		_alert.font_size = 72
-		_alert.outline_size = 14
-		_alert.pixel_size = 0.006
-		_alert.position = Vector3(0, minf(height, 2.6) + 0.7, 0)
-		_alert.visible = false
-		add_child(_alert)
-		if Catalog.GAMES.has(id):
-			_record_label = Label3D.new()
-			_record_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-			_record_label.font_size = 36
-			_record_label.outline_size = 9
-			_record_label.pixel_size = 0.0032
-			_record_label.position = Vector3(0, minf(height, 2.4) + 0.35, 0)
-			_record_label.visibility_range_end = 14.0
-			_record_label.visible = false
-			add_child(_record_label)
 	add_to_group("placeable")
 	add_to_group("holdable")
 
@@ -185,26 +166,65 @@ func _refresh() -> void:
 		var c := _coins.get_child(_coins.get_child_count() - 1)
 		_coins.remove_child(c)
 		c.queue_free()
-	if broken:
-		_alert.text = data.get("alert_broken", "EN PANNE")
-		_alert.modulate = UiTheme.BAD
-		_alert.visible = true
-	elif is_full():
-		_alert.text = "CAISSE PLEINE"
-		_alert.modulate = UiTheme.GOLD
-		_alert.visible = true
-	elif wear > 70.0:
-		_alert.text = data.get("alert_wear", "ça grince…")
-		_alert.modulate = Color(1, 0.75, 0.4)
-		_alert.visible = true
-	else:
-		_alert.visible = false
-	if broken and _smoke == null:
+	# No text over the machine: a broken one smokes and shudders, a worn one rattles now
+	# and then, dirty toilets draw flies, a full till overflows with coins.
+	var dirty: bool = data.get("upkeep", "") == "menage" and (broken or wear > 70.0)
+	if dirty and _flies == null:
+		_flies = _make_flies()
+		add_child(_flies)
+	elif not dirty and _flies:
+		_flies.queue_free()
+		_flies = null
+	if broken and _smoke == null and not dirty:
 		_smoke = _make_smoke()
 		add_child(_smoke)
 	elif not broken and _smoke:
 		_smoke.queue_free()
 		_smoke = null
+
+
+## Wobble of a machine in trouble: a broken one shudders all the time, a worn one gives
+## a rattle (with a creak) every few seconds. Flies circle dirty toilets.
+func _animate_state(delta: float) -> void:
+	if model == null:
+		return
+	var amp := 0.0
+	if broken:
+		_shake_t += delta
+		amp = 0.012 + 0.01 * absf(sin(_shake_t * 1.3))
+	elif wear > 70.0 and data.get("upkeep", "") != "menage":
+		_rattle -= delta
+		if _rattle <= -0.45:
+			_rattle = randf_range(3.0, 6.0)
+			Sfx.play_at("slide", global_position, randf_range(0.35, 0.5), -14.0)
+		if _rattle < 0.0:
+			_shake_t += delta
+			amp = 0.008
+	if amp > 0.0:
+		model.position.x = sin(_shake_t * 61.0) * amp
+		model.position.z = cos(_shake_t * 47.0) * amp * 0.7
+		model.rotation.z = sin(_shake_t * 53.0) * amp * 0.8
+	elif model.position.x != 0.0 or model.rotation.z != 0.0:
+		model.position.x = 0.0
+		model.position.z = 0.0
+		model.rotation.z = 0.0
+	if light and broken:
+		light.light_energy = 0.0 if fmod(_shake_t, 1.7) < 0.25 else light.light_energy
+	if _flies:
+		var t := Time.get_ticks_msec() / 1000.0
+		for i in _flies.get_child_count():
+			var f := _flies.get_child(i) as Node3D
+			var k := float(i) * 1.9
+			f.position = Vector3(cos(t * (3.0 + k * 0.3) + k) * (0.25 + 0.1 * sin(t + k)), 0.15 * sin(t * 4.0 + k), sin(t * (2.6 + k * 0.4) + k) * 0.25)
+
+
+func _make_flies() -> Node3D:
+	var n := Node3D.new()
+	n.position = Vector3(0, minf(height, 1.2) + 0.25, 0)
+	var m := Geo.std(Color(0.05, 0.05, 0.06), 0.6)
+	for i in 5:
+		Geo.sphere(n, 0.018, Vector3.ZERO, m)
+	return n
 
 
 func _make_smoke() -> GPUParticles3D:
@@ -280,7 +300,7 @@ func hold_done(actor: Node, action: Dictionary) -> void:
 			return
 		"debarras":
 			Game.add_money(25, "Trouvé dans un carton")
-			Game.toast.emit("Cartons débarrassés. Tu trouves 25 € au fond du dernier !", UiTheme.GOOD)
+			Game.toast.emit("Cartons débarrassés : 25 € trouvés dedans", UiTheme.GOOD)
 			Sfx.play_at("paper", global_position)
 			remove_from_group("placeable")
 			var w := get_parent()
@@ -330,10 +350,8 @@ func _process(delta: float) -> void:
 		_punch = maxf(0.0, _punch - delta * 3.0)
 		var pad := model.get_node_or_null("Pad") as Node3D
 		if pad:
-			pad.position.z = 0.68 - sin(_punch * PI) * 0.25
-	if _alert and _alert.visible:
-		_bob += delta
-		_alert.position.y = minf(height, 2.6) + 0.7 + sin(_bob * 3.0) * 0.08
+			pad.rotation.x = -sin(_punch * PI) * 0.7
+	_animate_state(delta)
 	if _smoke and randf() < delta * 1.5:
 		Sfx.play_at("blip", global_position, randf_range(2.0, 3.0), -14.0)
 
@@ -364,12 +382,7 @@ func challenger() -> Npc:
 
 
 func _show_record() -> void:
-	if _record_label == null:
-		return
-	_record_label.visible = record > 0
-	var mine := record_who == "Patron"
-	_record_label.text = "RECORD %d · %s" % [record, "PATRON" if mine else record_who.to_upper()]
-	_record_label.modulate = UiTheme.GOLD if mine else Color(0.75, 0.9, 1.0)
+	pass
 
 
 ## How much a boss record draws people to this machine (1 = no effect).
@@ -385,7 +398,7 @@ func game_result(score: int, rival: Npc) -> void:
 		record_who = "Patron"
 		_show_record()
 		Game.add_reputation(0.6)
-		Game.toast.emit("Nouveau record au %s : %d ! Les clients vont vouloir le battre." % [data.name, score], UiTheme.GOLD)
+		Game.toast.emit("Nouveau record : %s, %d" % [data.name, score], UiTheme.GOLD)
 		if beaten != "":
 			Game.notify(beaten, "Ok ok, t'as repris le record au %s… Je reviendrai." % data.name)
 	if rival == null or not is_instance_valid(rival):
@@ -406,5 +419,5 @@ func client_try_record(n: Npc) -> void:
 		record = mini(999, record + randi_range(5, 60))
 		record_who = n.display_name
 		_show_record()
-		n.say("RECORD !!! Battu, le patron !", UiTheme.GOLD, 3.0)
+		n.avatar.gesture("emote-yes", 1.5)
 		Game.notify(n.display_name, "J'ai battu ton record au %s : %d ! Viens le reprendre si t'es cap'." % [data.name, record])
