@@ -3,7 +3,9 @@ extends Node3D
 ## Sandbox for the new base character and its floppy body: throw things at them and watch.
 ## Three of them (sober, tipsy, smashed, each with its own slider). Things to throw: a can,
 ## a bottle, a football, a medicine ball, a chair. A hit that carries a back past what
-## its muscles can catch floors him (LimpBody); [R] stands everyone up again.
+## its muscles can catch floors him (LimpBody); [R] stands everyone up again. A shove
+## makes him catch his balance with his feet (Balance + RecoverySteps): he steps, staggers,
+## and only goes down if his steps cannot catch it.
 ##
 ## Controls: left click throw, right drag turn the camera, wheel zoom, ZQSD / arrows move
 ## the camera ([A]/[E] down/up, [Maj] faster), [1]-[5] what to throw, [M] how they move,
@@ -164,13 +166,21 @@ func _spawn(i: int) -> Dictionary:
 		ap.get_animation(n).loop_mode = Animation.LOOP_LINEAR
 	ap.play("idle")
 	var sk: Skeleton3D = inst.find_children("*", "Skeleton3D", true, false)[0]
-	# The way he walks first, the floppy body on top of it (modifiers run in tree order).
+	# The way he walks first, then the legs catching his balance, the floppy body on top of
+	# it all (modifiers run in tree order).
 	var groove := GrooveWalk.new()
 	groove.player = ap
 	sk.add_child(groove)
+	var balance := Balance.new()
+	var steps := RecoverySteps.new()
+	steps.balance = balance
+	steps.body = root
+	sk.add_child(steps)
 	var body := FloppyBody.new()
 	body.drunk = _sliders[i].value if _sliders.size() > i else START[i][0]
+	body.catches = true
 	groove.drunk = body.drunk
+	balance.drunk = body.drunk
 	sk.add_child(body)
 	for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
@@ -191,10 +201,11 @@ func _spawn(i: int) -> Dictionary:
 	label.outline_size = 10
 	label.position = Vector3(0, 2.15, 0)
 	root.add_child(label)
-	var g := {"i": i, "root": root, "anim": ap, "body": body, "groove": groove, "skel": sk, "solid": solid, "label": label,
-		"vel": Vector3.ZERO, "push": Vector3.ZERO, "down": false, "doll": null,
+	var g := {"i": i, "root": root, "anim": ap, "body": body, "groove": groove, "balance": balance, "skel": sk, "solid": solid, "label": label,
+		"vel": Vector3.ZERO, "down": false, "doll": null,
 		"leg": 0, "wait": 0.0, "peak": 0.0, "peak_t": 0.0}
-	body.knocked.connect(func(dv: Vector3) -> void: g.push += dv)
+	body.knocked.connect(func(dv: Vector3) -> void: balance.push(dv))
+	body.reeling.connect(func(dir: Vector3) -> void: balance.doom(dir))
 	body.fell.connect(func(point: Vector3, impulse: Vector3) -> void: _fall(g, point, impulse))
 	return g
 
@@ -204,7 +215,13 @@ func _fall(g: Dictionary, point: Vector3, impulse: Vector3) -> void:
 		return
 	g.down = true
 	(g.solid as AnimatableBody3D).collision_layer = 0
-	g.doll = LimpBody.create(self, g.skel, g.vel + g.push, point, impulse)
+	var bal: Balance = g.balance
+	if bal.failed:
+		# He lost his balance: he topples over his feet, the way he was going.
+		g.doll = LimpBody.create(self, g.skel, g.vel + bal.u * 0.3, point, impulse, bal.u)
+	else:
+		g.doll = LimpBody.create(self, g.skel, g.vel + bal.u, point, impulse)
+	bal.reset()
 
 
 func _reset() -> void:
@@ -258,15 +275,28 @@ func _physics_process(dt: float) -> void:
 			g.peak = deg
 			g.peak_t = _t
 		var lvl: float = g.body.drunk
-		g.label.text = "%s %d %%%s" % ["à jeun" if lvl < 0.2 else ("pompette" if lvl < 0.7 else "bourré"), roundi(lvl * 100), "  — par terre" if g.down else ""]
+		# Drink plus the blows taken: what his balance and his walk go by.
+		var eff: float = g.body.unsteady()
+		g.balance.drunk = eff
+		g.groove.drunk = eff
+		var groggy: float = g.body.dazed
+		g.label.text = "%s %d %%%s%s" % ["à jeun" if lvl < 0.2 else ("pompette" if lvl < 0.7 else "bourré"), roundi(lvl * 100), " · sonné %d %%" % roundi(groggy * 100) if groggy > 0.02 else "", "  — par terre" if g.down else ""]
 		if g.down:
 			continue
 		var want := _wish(g, dt)
+		# Shoved: the body goes where the shove sends it, and his feet catch it or not; he
+		# does nothing else meanwhile. Left alone, this costs one test.
+		var bal: Balance = g.balance
+		if bal.active:
+			want = Vector3.ZERO
+			bal.step(g.root.position, g.root.basis, dt)
+			if bal.failed:
+				g.body.fall()
+				continue
 		var v: Vector3 = g.vel
 		v = v.move_toward(want, (ACCEL if want.length() >= v.length() else BRAKE) * dt)
 		g.vel = v
-		g.root.position += (v + g.push) * dt
-		g.push = g.push * exp(-dt * 5.0)
+		g.root.position += (v + bal.u) * dt
 		if v.length() > 0.1:
 			g.root.rotation.y = rotate_toward(g.root.rotation.y, atan2(v.x, v.z), TURN_RATE * dt)
 		var ap: AnimationPlayer = g.anim
@@ -477,7 +507,8 @@ func _build_ui() -> void:
 			val.text = "%d %%" % roundi(v * 100)
 			if _guys.size() > i:
 				_guys[i].body.drunk = v
-				_guys[i].groove.drunk = v)
+				_guys[i].groove.drunk = v
+				_guys[i].balance.drunk = v)
 		_sliders.append(sl)
 	var frow := HBoxContainer.new()
 	col.add_child(frow)
@@ -516,7 +547,7 @@ func _update_hud() -> void:
 	_thing_lbl.text = "Objet : " + "  ".join(names) + "   (%.1f kg)" % THINGS[_thing][1]
 	var lines := ["Déplacement : %s%s" % [MODES[_mode], "   · RALENTI" if _slow else ""]]
 	for g in _guys:
-		lines.append("Pote %d : dos penché %2.0f° (max 2 s : %2.0f°)%s" % [g.i + 1, rad_to_deg(g.body.spine.bend.length()), g.peak, "  — par terre" if g.down else ""])
+		lines.append("Pote %d : dos penché %2.0f° (max 2 s : %2.0f°)%s" % [g.i + 1, rad_to_deg(g.body.spine.bend.length()), g.peak, "  — par terre" if g.down else ("  — se rattrape (%d pas)" % g.balance.steps if g.balance.active else "")])
 	_hud.text = "\n".join(lines)
 
 

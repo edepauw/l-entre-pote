@@ -20,9 +20,18 @@ signal knocked(dv: Vector3)     # a hit pushes the whole body (m/s, world): the 
 ## The muscles cannot catch it: the owner should let him fall (a rag doll). The hit that did
 ## it, if any (world point and impulse).
 signal fell(point: Vector3, impulse: Vector3)
+## With `catches`: his back is carried right over, towards `dir`. He is going down, but on
+## his feet first: the owner makes him stagger (Balance.doom) and calls fall() when he does.
+signal reeling(dir: Vector3)
 
 ## 0 sober .. 1 smashed.
 @export_range(0.0, 1.0) var drunk := 0.0
+## 0 clear .. 1 out on his feet: what the blows he took have done to him. Each blow adds to
+## it (hit()), it wears off slowly, and it counts just like drink: see unsteady().
+var dazed := 0.0
+## Someone catches his balance with his feet for him (Balance + RecoverySteps): a shove
+## above the hips does not floor him here, it is handed over (knocked) and his steps decide.
+var catches := false
 
 const G := 9.8
 ## Muscle strength, as how many times gravity's pull on the segment (sober .. smashed).
@@ -50,12 +59,20 @@ const FALL_PUSH := Vector2(0.9, 0.5)
 const STAGGER_FADE := 1.2       # seconds for a shove to be shaken off (e-fold)
 ## How much more a blow on the legs counts towards a fall than its shove alone.
 const TRIP := 0.8
+## With feet that catch him (`catches`), FALL_PUSH is only for blows on the legs. Above the
+## hips his steps decide, unless the shove is this many times FALL_PUSH: thrown clean off.
+const BLOWN := 2.6
 ## Masses for the hits (kg): the upper body, the head, the whole body.
 const UPPER_MASS := 35.0
 const HEAD_MASS := 6.0
 const BODY_MASS := 75.0
 ## A tiny tremor of the muscles: the same for everyone, a soft body lets it grow.
 const TREMOR := 0.35
+## Groggy: how much a blow adds (per m/s it would give the whole body), how much more to
+## the head, and how long it takes to wear off (s, e-fold).
+const DAZE_GAIN := 0.17
+const DAZE_HEAD := 1.6
+const DAZE_FADE := 30.0
 ## How much each bone of the back takes of the upper body's bend, bottom to top.
 const SPINE := [["Spine", 0.3], ["Spine1", 0.4], ["Spine2", 0.3]]
 const HEAD := [["Neck", 0.45], ["Head", 0.55]]
@@ -98,6 +115,7 @@ var fores: Array = [Pendulum.new(), Pendulum.new()]
 var fallen := false
 var _last_hit := [Vector3.ZERO, Vector3.ZERO, 0.0]   # point, impulse, seconds it still counts
 var _stagger := 0.0     # recent shoves, added up and fading (m/s)
+var _reeling := false
 ## The pose as it last went to the screen, every bone (local). The skeleton forgets what its
 ## modifiers did once the frame is drawn; whoever takes over from here (the rag doll) must
 ## start from what was seen, not from the bare clip.
@@ -178,6 +196,9 @@ func hit(point: Vector3, impulse: Vector3) -> void:
 	if hl > 0.0:
 		var hi := HEAD_MASS * head.length * head.length
 		head.speed += j * minf(hl, head.length * 2.0) / hi * 0.35
+	# Every blow leaves him a bit more groggy, one to the head most of all. (After the
+	# kicks above: this blow is taken with the muscles he had.)
+	dazed = minf(1.0, dazed + j.length() / BODY_MASS * DAZE_GAIN * (DAZE_HEAD if hl > 0.0 else 1.0))
 	# The arm nearest the hit, if it is right there.
 	for i in 2:
 		var a := _world(sk, _arm_ids[i])
@@ -193,10 +214,23 @@ func hit(point: Vector3, impulse: Vector3) -> void:
 	# decides: if the back gets carried all the way over, he goes down (see the step).
 	# A blow under the hips takes the feet away: it unbalances him more than it moves him.
 	_stagger += dv.length() * (1.0 + TRIP * clampf(-up * 2.0, 0.0, 1.0))
-	if _stagger > lerpf(FALL_PUSH.x, FALL_PUSH.y, clampf(drunk, 0.0, 1.0)):
+	var limit := lerpf(FALL_PUSH.x, FALL_PUSH.y, unsteady())
+	if catches and up >= 0.0:
+		# He has feet to catch himself with: the shove goes to the body and the steps
+		# decide whether he goes down (see Balance).
+		if dv.length() > limit * BLOWN:
+			_fall(point, impulse)
+		else:
+			knocked.emit(dv)
+	elif _stagger > limit:
 		_fall(point, impulse)
 	else:
 		knocked.emit(dv)
+
+
+## The owner's call: he could not catch his balance (or whatever else floors him).
+func fall(point := Vector3.ZERO, impulse := Vector3.ZERO) -> void:
+	_fall(point, impulse)
 
 
 func _fall(point: Vector3, impulse: Vector3) -> void:
@@ -220,7 +254,8 @@ func _process_modification_with_delta(dt: float) -> void:
 		_setup(sk)
 	if _hips < 0 or _neck_id < 0:
 		return
-	var d := clampf(drunk, 0.0, 1.0)
+	dazed *= exp(-dt / DAZE_FADE)
+	var d := unsteady()
 
 	# The hips, as the clip and the walking move them.
 	var hp := _world(sk, _hips)
@@ -242,11 +277,17 @@ func _process_modification_with_delta(dt: float) -> void:
 	_last_hit[2] -= dt
 	_stagger *= exp(-dt / STAGGER_FADE)
 	if spine.bend.length() >= MAX_BEND * 0.99:
+		if catches:
+			if not _reeling:
+				_reeling = true
+				reeling.emit(spine.bend)
 		# Carried over: the hit that started it (if recent) goes on into the fall.
-		if _last_hit[2] > 0.0:
+		elif _last_hit[2] > 0.0:
 			_fall(_last_hit[0], _last_hit[1] * 0.5)
 		else:
 			_fall(Vector3.ZERO, Vector3.ZERO)
+	elif _reeling and spine.bend.length() < MAX_BEND * 0.6:
+		_reeling = false
 	# The neck rides on the top of the back: its acceleration is the hips' plus the swing.
 	var neck_acc := _hips_acc + spine.accel * spine.length
 	head.step(neck_acc, _soften(HEAD_HOLD, d), lerpf(HEAD_DAMP.x, HEAD_DAMP.y, d), _noise * 0.5, dt)
@@ -318,3 +359,9 @@ func _bend(sk: Skeleton3D, b: int, parent_q: Quaternion, bend: Vector3, from: Ve
 ## How far the top of the back leans now (radians, any direction).
 func lean_angle() -> float:
 	return spine.bend.length()
+
+
+## How unsteady he is, 0 .. 1: his drink plus the blows he has taken. What the muscles here
+## go by, and what the owner should give whatever else depends on his state (Balance, ...).
+func unsteady() -> float:
+	return clampf(drunk + dazed, 0.0, 1.0)

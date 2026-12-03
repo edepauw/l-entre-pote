@@ -25,6 +25,8 @@ const SWEPT_FRICTION := 0.15
 const HOLD_TIME := 0.7
 ## How fast the held joints pull back to that shape (1/s).
 const HOLD_RATE := 12.0
+## Toppling (see create): the height, above his lowest part, that moves at the given speed.
+const TIP_HEIGHT := 0.75
 
 ## [bone, bone where the part ends, radius as a share of its length, mass kg]
 const PARTS := [
@@ -56,10 +58,19 @@ var _hold := []               # [child body, parent body, child's turn in the pa
 var _swept := false           # his legs were knocked from under him: they are not held
 
 
-static func create(parent: Node, skeleton: Skeleton3D, velocity: Vector3, point := Vector3.ZERO, impulse := Vector3.ZERO) -> LimpBody:
+## `tip`: he is toppling over his feet at this speed (m/s at TIP_HEIGHT): the higher the
+## part, the faster it goes, and the feet stay where they are.
+static func create(parent: Node, skeleton: Skeleton3D, velocity: Vector3, point := Vector3.ZERO, impulse := Vector3.ZERO, tip := Vector3.ZERO) -> LimpBody:
 	var r := LimpBody.new()
 	parent.add_child(r)
 	r._build(skeleton, velocity, point, impulse)
+	if tip != Vector3.ZERO:
+		var floor_y := INF
+		for k in r.bodies:
+			floor_y = minf(floor_y, r.bodies[k].global_position.y)
+		for k in r.bodies:
+			var rb: RigidBody3D = r.bodies[k]
+			rb.linear_velocity += tip * clampf((rb.global_position.y - floor_y) / TIP_HEIGHT, 0.0, 2.0)
 	return r
 
 
