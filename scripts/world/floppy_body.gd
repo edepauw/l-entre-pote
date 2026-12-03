@@ -48,6 +48,8 @@ const SH_ACC_MAX := 8.0
 ## Blows close together add up (STAGGER_FADE): a volley floors even the sober.
 const FALL_PUSH := Vector2(0.9, 0.5)
 const STAGGER_FADE := 1.2       # seconds for a shove to be shaken off (e-fold)
+## How much more a blow on the legs counts towards a fall than its shove alone.
+const TRIP := 0.8
 ## Masses for the hits (kg): the upper body, the head, the whole body.
 const UPPER_MASS := 35.0
 const HEAD_MASS := 6.0
@@ -185,13 +187,16 @@ func hit(point: Vector3, impulse: Vector3) -> void:
 			arms[i].speed += j / (4.0 * arms[i].length)
 	# And the whole body slides a little (more where the hit is low).
 	var dv := j / BODY_MASS * (1.2 - 0.5 * clampf(up, 0.0, 1.0))
-	knocked.emit(dv)
-	# Knocked clean off his feet. Otherwise the swing itself decides: if the back gets
-	# carried all the way over before the muscles stop it, he goes down (see the step).
-	_stagger += dv.length()
+	_last_hit = [point, impulse, 0.6]
+	# Knocked clean off his feet: the rag doll takes the blow itself (on the part it
+	# struck), so it must not also be in the body's speed. Otherwise the swing itself
+	# decides: if the back gets carried all the way over, he goes down (see the step).
+	# A blow under the hips takes the feet away: it unbalances him more than it moves him.
+	_stagger += dv.length() * (1.0 + TRIP * clampf(-up * 2.0, 0.0, 1.0))
 	if _stagger > lerpf(FALL_PUSH.x, FALL_PUSH.y, clampf(drunk, 0.0, 1.0)):
 		_fall(point, impulse)
-	_last_hit = [point, impulse, 0.6]
+	else:
+		knocked.emit(dv)
 
 
 func _fall(point: Vector3, impulse: Vector3) -> void:

@@ -9,12 +9,22 @@ extends Node3D
 const LAYER_RAG := 8
 const FLOOR_MASK := 1
 ## The most speed (m/s) a blow can give the one part it strikes; the rest moves him whole.
-const PART_KICK := 4.0
+const PART_KICK := 2.5
 ## Speed caps: a 6 kg chair landing on a 2 kg forearm would send it off faster than the
 ## joints can hold it, and the whole doll blows up. A body flung about, not torn apart.
 const MAX_SPEED := 9.0          # m/s, the whole body
 const MAX_LIMB_SPEED := 5.0     # m/s, a part against the pelvis
 const MAX_SPIN := 14.0          # rad/s
+## How much of an off-centre blow turns the part it hits (the joints take the rest).
+const SPIN_SHARE := 0.3
+## A blow on the legs: the most speed it gives a leg part (m/s).
+const SWEEP_KICK := 8.0
+const SWEPT_FRICTION := 0.15
+## Losing his balance is not dying: for a moment the muscles still hold the body in the
+## shape it had, so he topples over in one piece, and only then goes limp (s).
+const HOLD_TIME := 0.7
+## How fast the held joints pull back to that shape (1/s).
+const HOLD_RATE := 12.0
 
 ## [bone, bone where the part ends, radius as a share of its length, mass kg]
 const PARTS := [
@@ -42,6 +52,8 @@ var _offset := {}    # bone index -> Transform3D (body space -> bone world)
 var _t := 0.0
 var _order: Array[int] = []   # bones, parents first
 var _rest_pos := {}           # bone index -> its local position when he fell
+var _hold := []               # [child body, parent body, child's turn in the parent's frame, child part]
+var _swept := false           # his legs were knocked from under him: they are not held
 
 
 static func create(parent: Node, skeleton: Skeleton3D, velocity: Vector3, point := Vector3.ZERO, impulse := Vector3.ZERO) -> LimpBody:
@@ -151,21 +163,46 @@ func _build(skeleton: Skeleton3D, velocity: Vector3, point: Vector3, impulse: Ve
 		j.set_param(ConeTwistJoint3D.PARAM_SOFTNESS, 0.8)
 		j.set_param(ConeTwistJoint3D.PARAM_RELAXATION, 0.7)
 
-	# The blow lands on the part it struck, as much as that part can take; the rest goes
+	# What the muscles still hold for a moment: each part's turn against the part it hangs on.
+	for jn in JOINTS:
+		if bodies.has(jn[0]) and bodies.has(jn[1]):
+			var c: RigidBody3D = bodies[jn[0]]
+			var p: RigidBody3D = bodies[jn[1]]
+			_hold.append([c, p, p.global_basis.orthonormalized().inverse() * c.global_basis.orthonormalized(), jn[0]])
+
+	# A blow on the legs sweeps them: it goes to the legs only, the struck one most, so the
+	# feet go and the top stays, and he topples over the other way.
+	# (The point is where the thing was, not where it touched: below the pelvis is low.)
+	var hips_rb: RigidBody3D = bodies.get("Hips")
+	var legs := ["LeftUpLeg", "LeftLeg", "RightUpLeg", "RightLeg"]
+	var has_legs := legs.all(func(k: String) -> bool: return bodies.has(k))
+	if impulse != Vector3.ZERO and hips_rb and has_legs and point.y < hips_rb.global_position.y:
+		var near := "Left" if point.distance_to(bodies["LeftLeg"].global_position) < point.distance_to(bodies["RightLeg"].global_position) else "Right"
+		var flat := Vector3(impulse.x, 0.0, impulse.z)
+		_swept = true
+		for k: String in legs:
+			var rb: RigidBody3D = bodies[k]
+			var shin := not k.ends_with("UpLeg")
+			var share := (0.65 if k.begins_with(near) else 0.35) * (0.6 if shin else 0.4)
+			_kick(rb, (flat * share).limit_length(rb.mass * SWEEP_KICK), Vector3.ZERO)
+			if shin:
+				# Feet knocked from under him slide; they don't stay stuck to the floor.
+				(rb.physics_material_override as PhysicsMaterial).friction = SWEPT_FRICTION
+	# Elsewhere it lands on the part it struck, as much as that part can take; the rest goes
 	# to the whole body. All of a heavy blow on one light forearm would tear the joints.
-	if impulse != Vector3.ZERO:
+	elif impulse != Vector3.ZERO:
 		var best: RigidBody3D = null
 		for k in bodies:
 			if best == null or bodies[k].global_position.distance_to(point) < best.global_position.distance_to(point):
 				best = bodies[k]
 		var local := impulse.limit_length(best.mass * PART_KICK)
-		best.apply_impulse(local, point - best.global_position)
+		_kick(best, local, point - best.global_position)
 		var rest := impulse - local
 		var total := 0.0
 		for k in bodies:
 			total += bodies[k].mass
 		for k in bodies:
-			bodies[k].apply_central_impulse(rest * bodies[k].mass / total)
+			_kick(bodies[k], rest * bodies[k].mass / total, Vector3.ZERO)
 
 	# Parents before children, for the pose below.
 	_order.clear()
@@ -189,6 +226,8 @@ func _physics_process(delta: float) -> void:
 			bodies[k].angular_damp = 6.0
 	# Each bone takes its part's turn, but keeps its own length: only the root bone takes
 	# a position. If the joints give a little under a hard blow, the body stays whole.
+	if _t < HOLD_TIME:
+		_hold_shape(1.0 - _t / HOLD_TIME)
 	_tame()
 	var inv := skel.global_transform.affine_inverse()
 	var glob := {}
@@ -220,3 +259,30 @@ func _tame() -> void:
 		rb.angular_velocity = rb.angular_velocity.limit_length(MAX_SPIN)
 		if rb != hips:
 			rb.linear_velocity = base + (rb.linear_velocity - base).limit_length(MAX_LIMB_SPEED)
+
+
+## The muscles' last hold: every joint is pulled back towards the shape it had when he
+## fell, `strength` 1 .. 0 as they give up. On the speeds, so it cannot blow up.
+func _hold_shape(strength: float) -> void:
+	var f := minf(1.0, strength * 1.4) * 0.85
+	for h in _hold:
+		if _swept and (h[3] as String).ends_with("Leg"):
+			continue
+		var c: RigidBody3D = h[0]
+		var p: RigidBody3D = h[1]
+		var want := Quaternion(p.global_basis.orthonormalized() * (h[2] as Basis))
+		var err := want * Quaternion(c.global_basis.orthonormalized()).inverse()
+		if err.w < 0.0:
+			err = -err
+		var ang := 2.0 * acos(clampf(err.w, -1.0, 1.0))
+		var fix := err.get_axis() * ang * HOLD_RATE if ang > 1e-4 else Vector3.ZERO
+		var rel := c.angular_velocity - p.angular_velocity
+		c.angular_velocity = p.angular_velocity + rel.lerp(fix, f)
+
+
+## A blow on a part, as a change of speed. (An impulse given to a body made this same tick
+## is lost: the physics server does not have it yet.) `at`: from the part's centre.
+func _kick(rb: RigidBody3D, impulse: Vector3, at: Vector3) -> void:
+	rb.linear_velocity += impulse / rb.mass
+	if at.length() > 0.01:
+		rb.angular_velocity += at.cross(impulse) / (rb.mass * at.length_squared()) * SPIN_SHARE
