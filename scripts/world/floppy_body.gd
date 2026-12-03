@@ -34,11 +34,15 @@ const FORE_HOLD := Vector2(0.8, 0.08)      # the elbow: looser still
 ## Damping ratio of the muscles (sober .. smashed): low = wobbles before settling.
 const SPINE_DAMP := Vector2(0.75, 0.3)
 const HEAD_DAMP := Vector2(0.7, 0.25)
-const ARM_DAMP := Vector2(0.3, 0.1)
-const FORE_DAMP := Vector2(0.25, 0.08)
+const ARM_DAMP := Vector2(0.7, 0.35)
+const FORE_DAMP := Vector2(0.8, 0.4)
 ## The muscles stiffen as the joint bends (the body catches itself before folding).
 const CATCH := 0.55             # radians at which they pull twice as hard
 const MAX_BEND := 1.1
+## The elbow trails the upper arm, but only so far (rad).
+const FORE_MAX := 0.5
+## The most a shoulder's jolt can be (m/s²).
+const SH_ACC_MAX := 8.0
 ## Nor can a shove that moves the whole body faster than this (m/s).
 const FALL_PUSH := 1.6
 ## Masses for the hits (kg): the upper body, the head, the whole body.
@@ -58,6 +62,7 @@ class Pendulum:
 	var accel := Vector3.ZERO
 	var length := 0.5
 	var hanging := false
+	var max_bend := MAX_BEND
 
 	## base_acc: acceleration of the joint it hangs from or stands on (world).
 	func step(base_acc: Vector3, hold: float, damp: float, noise: Vector3, dt: float) -> void:
@@ -68,15 +73,16 @@ class Pendulum:
 		if hanging:
 			pull = -pull
 		var k := hold * G / length * (1.0 + (ang / CATCH) * (ang / CATCH))
-		var c := 2.0 * damp * sqrt(hold * G / length)
+		# Hanging, gravity stiffens it too: the damping is on the whole of it.
+		var c := 2.0 * damp * sqrt((hold + (1.0 if hanging else 0.0)) * G / length)
 		var flat := Vector3(base_acc.x, 0.0, base_acc.z)
 		accel = pull - bend * k - speed * c - flat / length + noise
 		speed += accel * dt
 		bend += speed * dt
 		bend.y = 0.0
 		speed.y = 0.0
-		if bend.length() > MAX_BEND:
-			bend = bend.normalized() * MAX_BEND
+		if bend.length() > max_bend:
+			bend = bend.normalized() * max_bend
 			speed -= bend.normalized() * maxf(0.0, speed.dot(bend.normalized()))
 
 
@@ -86,6 +92,10 @@ var arms: Array = [Pendulum.new(), Pendulum.new()]
 var fores: Array = [Pendulum.new(), Pendulum.new()]
 var fallen := false
 var _last_hit := [Vector3.ZERO, Vector3.ZERO, 0.0]   # point, impulse, seconds it still counts
+## The pose as it last went to the screen, every bone (local). The skeleton forgets what its
+## modifiers did once the frame is drawn; whoever takes over from here (the rag doll) must
+## start from what was seen, not from the bare clip.
+var shown: Array[Transform3D] = []
 
 var _hips := -1
 var _spine_ids: Array[int] = []
@@ -99,12 +109,7 @@ var _started := false
 var _hips_pos := Vector3.ZERO
 var _hips_vel := Vector3.ZERO
 var _hips_acc := Vector3.ZERO
-var _sh_pos: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
-var _sh_vel: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var _sh_acc: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
-var _el_pos: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
-var _el_vel: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
-var _el_acc: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var _noise := Vector3.ZERO
 var _noise_to := Vector3.ZERO
 var _noise_t := 0.0
@@ -142,10 +147,9 @@ func _setup(sk: Skeleton3D) -> void:
 	for i in 2:
 		arms[i].hanging = true
 		arms[i].length = _world(sk, _arm_ids[i]).distance_to(_world(sk, _hand_ids[i]))
-		_sh_pos[i] = _world(sk, _arm_ids[i])
 		fores[i].hanging = true
+		fores[i].max_bend = FORE_MAX
 		fores[i].length = _world(sk, _fore_ids[i]).distance_to(_world(sk, _hand_ids[i])) * 1.3   # with the hand
-		_el_pos[i] = _world(sk, _fore_ids[i])
 	_hips_pos = _world(sk, _hips)
 	_started = true
 
@@ -252,32 +256,39 @@ func _process_modification_with_delta(dt: float) -> void:
 	for i in 2:
 		if _arm_ids[i] < 0 or _shoulders[i] < 0:
 			continue
-		var sp := _world(sk, _arm_ids[i])
-		var sv := (sp - _sh_pos[i]) / dt
-		_sh_pos[i] = sp
-		if sv.length() > 30.0:
-			sv = _sh_vel[i]
-		_sh_acc[i] = _sh_acc[i].lerp((sv - _sh_vel[i]) / dt, 1.0 - exp(-dt * 30.0))
-		_sh_vel[i] = sv
+		# The shoulder moves with the hips and the swing of the back, like the neck. Not
+		# its raw position: that also holds the clip's own shoulder moves and the spin of
+		# the body turning round, which would fling the arms out sideways.
+		_sh_acc[i] = (_hips_acc + spine.accel * spine.length).limit_length(SH_ACC_MAX)
 		arms[i].step(_sh_acc[i], _soften(ARM_HOLD, d), lerpf(ARM_DAMP.x, ARM_DAMP.y, d), _noise * 0.3, dt)
 		var shoulder_q: Quaternion = chest_q * sk.get_bone_pose_rotation(_shoulders[i])
 		var arm_q := _bend(sk, _arm_ids[i], shoulder_q, arms[i].bend, Vector3.DOWN, to_sk)
-		# The forearm hangs from the elbow, which the upper arm swings about: it trails.
+		# The forearm hangs from the elbow, which the upper arm swings about: it trails. Only
+		# the swing this adds counts, not the clip's own arm swing (the clip already moves
+		# the forearm along with it): the shoulder's jolts plus the upper arm's swing.
 		if _fore_ids[i] < 0:
 			continue
-		var ep := _world(sk, _fore_ids[i])
-		var ev := (ep - _el_pos[i]) / dt
-		_el_pos[i] = ep
-		if ev.length() > 30.0:
-			ev = _el_vel[i]
-		_el_acc[i] = _el_acc[i].lerp((ev - _el_vel[i]) / dt, 1.0 - exp(-dt * 30.0))
-		_el_vel[i] = ev
-		fores[i].step(_el_acc[i], _soften(FORE_HOLD, d), lerpf(FORE_DAMP.x, FORE_DAMP.y, d), _noise * 0.2, dt)
-		_bend(sk, _fore_ids[i], arm_q, fores[i].bend, Vector3.DOWN, to_sk)
+		var el_acc: Vector3 = _sh_acc[i] + arms[i].accel * arms[i].length
+		fores[i].step(el_acc, _soften(FORE_HOLD, d), lerpf(FORE_DAMP.x, FORE_DAMP.y, d), _noise * 0.2, dt)
+		# It swings about the way it really lies, not about "straight down": folded (see
+		# GrooveWalk) it points forwards, and a sideways swing must then carry the fist
+		# across the belly, not roll the wrist. Hanging down, this is the same as before.
+		var lie := Vector3.DOWN
+		if _hand_ids[i] >= 0:
+			var seg := sk.get_bone_global_pose(_hand_ids[i]).origin - sk.get_bone_global_pose(_fore_ids[i]).origin
+			if seg.length_squared() > 1e-10:
+				lie = (basis * seg).normalized()
+		_bend(sk, _fore_ids[i], arm_q, fores[i].bend, lie, to_sk)
+
+	shown.resize(sk.get_bone_count())
+	for i in shown.size():
+		shown[i] = sk.get_bone_pose(i)
 
 
 ## Turns bone b about its joint so its far end goes by `bend` (world, horizontal angle
-## vector). `from` is where the segment points when straight (up, or down for arms).
+## vector). `from` is where the segment points when straight (up, or down for arms). A
+## segment that lies partly along the bend turns that much less: its end cannot be pushed
+## along its own length.
 func _bend(sk: Skeleton3D, b: int, parent_q: Quaternion, bend: Vector3, from: Vector3, to_sk: Basis) -> Quaternion:
 	if b < 0:
 		return parent_q
@@ -285,8 +296,10 @@ func _bend(sk: Skeleton3D, b: int, parent_q: Quaternion, bend: Vector3, from: Ve
 	var new_q := parent_q * local_q
 	var ang := bend.length()
 	if ang > 1e-5:
-		var axis := (to_sk * from.cross(bend / ang)).normalized()
-		new_q = Quaternion(axis, ang) * new_q
+		var across := from.cross(bend / ang)
+		if across.length_squared() > 1e-8:
+			var axis := (to_sk * across).normalized()
+			new_q = Quaternion(axis, ang * across.length()) * new_q
 	sk.set_bone_pose_rotation(b, (parent_q.inverse() * new_q).normalized())
 	return new_q
 

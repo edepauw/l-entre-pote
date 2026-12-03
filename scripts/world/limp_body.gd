@@ -8,6 +8,13 @@ extends Node3D
 
 const LAYER_RAG := 8
 const FLOOR_MASK := 1
+## The most speed (m/s) a blow can give the one part it strikes; the rest moves him whole.
+const PART_KICK := 4.0
+## Speed caps: a 6 kg chair landing on a 2 kg forearm would send it off faster than the
+## joints can hold it, and the whole doll blows up. A body flung about, not torn apart.
+const MAX_SPEED := 9.0          # m/s, the whole body
+const MAX_LIMB_SPEED := 5.0     # m/s, a part against the pelvis
+const MAX_SPIN := 14.0          # rad/s
 
 ## [bone, bone where the part ends, radius as a share of its length, mass kg]
 const PARTS := [
@@ -33,6 +40,8 @@ var bodies := {}     # part name -> RigidBody3D
 var _driver := {}    # bone index -> RigidBody3D that carries it
 var _offset := {}    # bone index -> Transform3D (body space -> bone world)
 var _t := 0.0
+var _order: Array[int] = []   # bones, parents first
+var _rest_pos := {}           # bone index -> its local position when he fell
 
 
 static func create(parent: Node, skeleton: Skeleton3D, velocity: Vector3, point := Vector3.ZERO, impulse := Vector3.ZERO) -> LimpBody:
@@ -62,6 +71,10 @@ func _build(skeleton: Skeleton3D, velocity: Vector3, point: Vector3, impulse: Ve
 		seen.append(skel.get_bone_pose(i))
 	for m in skel.get_children():
 		if m is SkeletonModifier3D:
+			# What the modifiers added (folded arms, the lean) is gone from the skeleton
+			# between frames: the floppy body, last of them, kept what was shown.
+			if m is FloppyBody and (m as FloppyBody).shown.size() == seen.size():
+				seen = (m as FloppyBody).shown.duplicate()
 			m.active = false
 	var top: Node = skel.owner if skel.owner else skel.get_parent()
 	for ap in top.find_children("*", "AnimationMixer", true, false):
@@ -138,13 +151,32 @@ func _build(skeleton: Skeleton3D, velocity: Vector3, point: Vector3, impulse: Ve
 		j.set_param(ConeTwistJoint3D.PARAM_SOFTNESS, 0.8)
 		j.set_param(ConeTwistJoint3D.PARAM_RELAXATION, 0.7)
 
-	# The blow lands on the part it struck.
+	# The blow lands on the part it struck, as much as that part can take; the rest goes
+	# to the whole body. All of a heavy blow on one light forearm would tear the joints.
 	if impulse != Vector3.ZERO:
 		var best: RigidBody3D = null
 		for k in bodies:
 			if best == null or bodies[k].global_position.distance_to(point) < best.global_position.distance_to(point):
 				best = bodies[k]
-		best.apply_impulse(impulse, point - best.global_position)
+		var local := impulse.limit_length(best.mass * PART_KICK)
+		best.apply_impulse(local, point - best.global_position)
+		var rest := impulse - local
+		var total := 0.0
+		for k in bodies:
+			total += bodies[k].mass
+		for k in bodies:
+			bodies[k].apply_central_impulse(rest * bodies[k].mass / total)
+
+	# Parents before children, for the pose below.
+	_order.clear()
+	var done := {}
+	while _order.size() < skel.get_bone_count():
+		for i in skel.get_bone_count():
+			var p := skel.get_bone_parent(i)
+			if not done.has(i) and (p < 0 or done.has(p)):
+				done[i] = true
+				_order.append(i)
+				_rest_pos[i] = skel.get_bone_pose_position(i)
 
 
 func _physics_process(delta: float) -> void:
@@ -155,7 +187,36 @@ func _physics_process(delta: float) -> void:
 		for k in bodies:            # once down, stop twitching
 			bodies[k].linear_damp = 3.0
 			bodies[k].angular_damp = 6.0
+	# Each bone takes its part's turn, but keeps its own length: only the root bone takes
+	# a position. If the joints give a little under a hard blow, the body stays whole.
+	_tame()
 	var inv := skel.global_transform.affine_inverse()
-	for i in skel.get_bone_count():
+	var glob := {}
+	for i in _order:
 		var rb: RigidBody3D = _driver[i]
-		skel.set_bone_global_pose(i, inv * (rb.global_transform * _offset[i]))
+		var want: Transform3D = inv * (rb.global_transform * _offset[i])
+		var q := want.basis.get_rotation_quaternion()
+		var p := skel.get_bone_parent(i)
+		if p < 0:
+			skel.set_bone_pose_position(i, want.origin)
+			skel.set_bone_pose_rotation(i, q)
+			glob[i] = Transform3D(Basis(q), want.origin)
+		else:
+			var parent: Transform3D = glob[p]
+			skel.set_bone_pose_position(i, _rest_pos[i])
+			skel.set_bone_pose_rotation(i, (parent.basis.get_rotation_quaternion().inverse() * q).normalized())
+			glob[i] = Transform3D(Basis(q), parent * _rest_pos[i])
+
+
+## Keeps every part's speed within what the joints can hold (see MAX_SPEED).
+func _tame() -> void:
+	var hips: RigidBody3D = bodies.get("Hips")
+	if hips == null:
+		return
+	hips.linear_velocity = hips.linear_velocity.limit_length(MAX_SPEED)
+	var base := hips.linear_velocity
+	for k in bodies:
+		var rb: RigidBody3D = bodies[k]
+		rb.angular_velocity = rb.angular_velocity.limit_length(MAX_SPIN)
+		if rb != hips:
+			rb.linear_velocity = base + (rb.linear_velocity - base).limit_length(MAX_LIMB_SPEED)

@@ -5,8 +5,9 @@ extends Node3D
 ## a bottle, a football, a medicine ball, a chair. A hit that carries a back past what
 ## its muscles can catch floors him (LimpBody); [R] stands everyone up again.
 ##
-## Controls: left click throw, right drag turn the camera, wheel zoom, [1]-[5] what to
-## throw, [M] how they move, [T] slow motion, [R] reset, [Espace] throw at all three.
+## Controls: left click throw, right drag turn the camera, wheel zoom, ZQSD / arrows move
+## the camera ([A]/[E] down/up, [Maj] faster), [1]-[5] what to throw, [M] how they move,
+## [T] slow motion, [R] reset, [Espace] throw at all three.
 ##
 ## Run: Godot --path . res://scenes/test_perso.tscn [-- --shots=<png prefix>]
 ## With --shots: throws a medicine ball at the three of them, saves a few pictures, prints
@@ -29,6 +30,8 @@ const THINGS := [
 	["Chaise", 6.0, 0.45, "chair", Color(0.6, 0.42, 0.25)],
 ]
 const MODES := ["Aller-retour", "Sur place", "En rond"]
+const CAM_SPEED := 4.0
+const CAM_FAST := 3.0
 
 var _guys: Array = []
 var _thing := 2
@@ -108,6 +111,39 @@ func _place_cam() -> void:
 	_cam.look_at(_focus)
 
 
+## Free camera: ZQSD (WASD on QWERTY) and the arrows slide the point it looks at, along the
+## floor and relative to where the camera faces; [A]/[E] lower and raise it. Physical keys,
+## so it works on any keyboard layout. Real time, so slow motion doesn't slow it down.
+func _process(_dt: float) -> void:
+	var dt := 1.0 / maxf(1.0, Engine.get_frames_per_second())
+	var fwd := 0.0
+	var side := 0.0
+	var up := 0.0
+	if Input.is_physical_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+		fwd += 1.0
+	if Input.is_physical_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+		fwd -= 1.0
+	if Input.is_physical_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+		side += 1.0
+	if Input.is_physical_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+		side -= 1.0
+	if Input.is_physical_key_pressed(KEY_E):
+		up += 1.0
+	if Input.is_physical_key_pressed(KEY_Q):
+		up -= 1.0
+	if fwd == 0.0 and side == 0.0 and up == 0.0:
+		return
+	var speed := CAM_SPEED * (CAM_FAST if Input.is_key_pressed(KEY_SHIFT) else 1.0) * dt
+	var move := Vector3(-sin(_yaw), 0, -cos(_yaw)) * fwd + Vector3(cos(_yaw), 0, -sin(_yaw)) * side
+	if move.length() > 1.0:
+		move = move.normalized()
+	_focus += move * speed + Vector3(0, up * speed, 0)
+	_focus.x = clampf(_focus.x, -19.0, 19.0)
+	_focus.z = clampf(_focus.z, -19.0, 19.0)
+	_focus.y = clampf(_focus.y, 0.1, 6.0)
+	_place_cam()
+
+
 # --- the characters ---------------------------------------------------------------------
 
 func _spawn_all() -> void:
@@ -128,8 +164,13 @@ func _spawn(i: int) -> Dictionary:
 		ap.get_animation(n).loop_mode = Animation.LOOP_LINEAR
 	ap.play("idle")
 	var sk: Skeleton3D = inst.find_children("*", "Skeleton3D", true, false)[0]
+	# The way he walks first, the floppy body on top of it (modifiers run in tree order).
+	var groove := GrooveWalk.new()
+	groove.player = ap
+	sk.add_child(groove)
 	var body := FloppyBody.new()
 	body.drunk = _sliders[i].value if _sliders.size() > i else START[i][0]
+	groove.drunk = body.drunk
 	sk.add_child(body)
 	for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
@@ -150,7 +191,7 @@ func _spawn(i: int) -> Dictionary:
 	label.outline_size = 10
 	label.position = Vector3(0, 2.15, 0)
 	root.add_child(label)
-	var g := {"i": i, "root": root, "anim": ap, "body": body, "skel": sk, "solid": solid, "label": label,
+	var g := {"i": i, "root": root, "anim": ap, "body": body, "groove": groove, "skel": sk, "solid": solid, "label": label,
 		"vel": Vector3.ZERO, "push": Vector3.ZERO, "down": false, "doll": null,
 		"leg": 0, "wait": 0.0, "peak": 0.0, "peak_t": 0.0}
 	body.knocked.connect(func(dv: Vector3) -> void: g.push += dv)
@@ -435,7 +476,8 @@ func _build_ui() -> void:
 		sl.value_changed.connect(func(v: float) -> void:
 			val.text = "%d %%" % roundi(v * 100)
 			if _guys.size() > i:
-				_guys[i].body.drunk = v)
+				_guys[i].body.drunk = v
+				_guys[i].groove.drunk = v)
 		_sliders.append(sl)
 	var frow := HBoxContainer.new()
 	col.add_child(frow)
@@ -459,7 +501,7 @@ func _build_ui() -> void:
 	_hud = Label.new()
 	col.add_child(_hud)
 	var help := Label.new()
-	help.text = "Clic gauche : lancer · clic droit glissé : tourner · molette : zoom\n[1-5] objet · [Espace] un sur chacun · [M] déplacement · [T] ralenti · [R] tout relever"
+	help.text = "Clic gauche : lancer · clic droit glissé : tourner · molette : zoom\nZQSD / flèches : se déplacer · [A]/[E] descendre/monter · [Maj] plus vite\n[1-5] objet · [Espace] un sur chacun · [M] déplacement · [T] ralenti · [R] tout relever"
 	help.add_theme_font_size_override("font_size", 13)
 	col.add_child(help)
 
