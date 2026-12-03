@@ -163,6 +163,12 @@ var _xf := Transform3D.IDENTITY
 
 
 func _ready() -> void:
+	# Godot ... res://scenes/boire.tscn -- --potes=20 --ivresse=0.3
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--potes="):
+			_count = clampi(int(a.get_slice("=", 1)), 1, 20)
+		elif a.begins_with("--ivresse="):
+			_start_drunk = clampf(float(a.get_slice("=", 1)), 0.0, 0.9)
 	_stage()
 	_scene = load(MODEL)
 	_build_ui()
