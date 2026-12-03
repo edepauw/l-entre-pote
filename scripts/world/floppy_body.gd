@@ -43,8 +43,11 @@ const MAX_BEND := 1.1
 const FORE_MAX := 0.5
 ## The most a shoulder's jolt can be (m/s²).
 const SH_ACC_MAX := 8.0
-## Nor can a shove that moves the whole body faster than this (m/s).
-const FALL_PUSH := 1.6
+## Nor can a shove that moves the whole body faster than this (m/s), sober .. smashed. A
+## 6 kg chair in the chest (about 1 m/s) floors anyone; a medicine ball floors the drunk.
+## Blows close together add up (STAGGER_FADE): a volley floors even the sober.
+const FALL_PUSH := Vector2(0.9, 0.5)
+const STAGGER_FADE := 1.2       # seconds for a shove to be shaken off (e-fold)
 ## Masses for the hits (kg): the upper body, the head, the whole body.
 const UPPER_MASS := 35.0
 const HEAD_MASS := 6.0
@@ -92,6 +95,7 @@ var arms: Array = [Pendulum.new(), Pendulum.new()]
 var fores: Array = [Pendulum.new(), Pendulum.new()]
 var fallen := false
 var _last_hit := [Vector3.ZERO, Vector3.ZERO, 0.0]   # point, impulse, seconds it still counts
+var _stagger := 0.0     # recent shoves, added up and fading (m/s)
 ## The pose as it last went to the screen, every bone (local). The skeleton forgets what its
 ## modifiers did once the frame is drawn; whoever takes over from here (the rag doll) must
 ## start from what was seen, not from the bare clip.
@@ -184,7 +188,8 @@ func hit(point: Vector3, impulse: Vector3) -> void:
 	knocked.emit(dv)
 	# Knocked clean off his feet. Otherwise the swing itself decides: if the back gets
 	# carried all the way over before the muscles stop it, he goes down (see the step).
-	if dv.length() > FALL_PUSH:
+	_stagger += dv.length()
+	if _stagger > lerpf(FALL_PUSH.x, FALL_PUSH.y, clampf(drunk, 0.0, 1.0)):
 		_fall(point, impulse)
 	_last_hit = [point, impulse, 0.6]
 
@@ -230,6 +235,7 @@ func _process_modification_with_delta(dt: float) -> void:
 
 	spine.step(_hips_acc, _soften(SPINE_HOLD, d), lerpf(SPINE_DAMP.x, SPINE_DAMP.y, d), _noise, dt)
 	_last_hit[2] -= dt
+	_stagger *= exp(-dt / STAGGER_FADE)
 	if spine.bend.length() >= MAX_BEND * 0.99:
 		# Carried over: the hit that started it (if recent) goes on into the fall.
 		if _last_hit[2] > 0.0:
