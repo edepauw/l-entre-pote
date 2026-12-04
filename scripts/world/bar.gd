@@ -271,6 +271,7 @@ func pour(i: int, delta: float, who: Node3D) -> void:
 	var add := delta * FILL_SPEED * float(Catalog.DRINKS[d].get("tirage", 1.0))
 	_drain(i, add)
 	if g.fill + add > 1.0:
+		Game.lost(d, g.fill + add - 1.0)
 		g.set_fill(1.0)
 		if not g.get_meta("spilled", false):
 			g.set_meta("spilled", true)
@@ -367,6 +368,7 @@ func _drain(i: int, amount: float) -> void:
 	var d := drink_of(i)
 	var before := tap_left(i)
 	Game.taps[i].left = maxf(0.0, before - amount)
+	Game.drawn(d, minf(amount, before))
 	var m: String = Catalog.DRINKS[d].marque if Catalog.DRINKS.has(d) else d
 	if before >= 0.5 and tap_left(i) < 0.5:
 		Game.notify("Jean-Mi (habitué)", "Patron ! La %s fait pschitt, le fût est vide ! Faut changer le fût sous le zinc." % m)

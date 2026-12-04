@@ -15,7 +15,7 @@ static func run(main: Node, which: String) -> void:
 		if a.begins_with("--out="):
 			_out = a.substr(6)
 	Game.delete_save()
-	var list := [which] if which != "all" else ["salle", "start", "futs", "travaux", "deco", "marche", "plafond", "machines", "jeux", "besoins", "ragdoll", "trouble", "build", "staff", "night", "phone"]
+	var list := [which] if which != "all" else ["salle", "start", "futs", "travaux", "deco", "marche", "plafond", "machines", "jeux", "besoins", "ragdoll", "trouble", "build", "staff", "night", "phone", "compta"]
 	for t in list:
 		print("== %s" % t)
 		match t:
@@ -29,6 +29,7 @@ static func run(main: Node, which: String) -> void:
 			"staff": await _staff()
 			"night": await _night()
 			"phone": await _phone()
+			"compta": await _compta()
 			"gallery": await _gallery()
 			"vue": await _vue()
 			"potes": await _potes()
@@ -410,6 +411,79 @@ static func _deco() -> void:
 	await wait(0.4)
 	await shot("deco_avis")
 	ph.close()
+
+
+## The bar's books: sales, cost of the kegs, losses, incidents, fixed costs taken at the
+## close, the night's result kept in the history, the Compta app.
+static func _compta() -> void:
+	var w := await _new_game()
+	Game.zones_cleared = ["z_arriere"]
+	for night in 3:
+		Game.set_open(true)
+		for k in 12 + night * 4:
+			Game.sale("kro", 3)
+			Game.drawn("kro", 0.92)
+		for k in 6:
+			Game.sale("hein", 4)
+			Game.drawn("hein", 0.9)
+		Game.lost("kro", 1.5)
+		Game.tonight.demande["guin"] = 3 + night
+		Game.tonight.clients = 10 + night * 3
+		Game.tonight.served = 18 + night * 4
+		Game.add_money(60 + night * 15, "Caisse du zinc")
+		Game.incident("chute", "Test")
+		Game.tonight.ivresse = [{"h": 18, "moy": 0.1, "ivres": 0, "clients": 6}, {"h": 20, "moy": 0.35, "ivres": 0, "clients": 9}, {"h": 22, "moy": 0.62, "ivres": 2, "clients": 8}, {"h": 0, "moy": 0.8, "ivres": 4, "clients": 6}]
+		Game.tonight.metrics = {"machines": 5}
+		if night == 2:
+			var dt := Game.drink_totals()
+			check(dt.ca == (12 + 8) * 3 + 6 * 4, "chiffre d'affaires de la bière (%d €)" % dt.ca)
+			check(dt.cost > 0 and dt.marge == dt.ca - dt.cost, "marge = ventes - coût des demis (%d €)" % dt.marge)
+			check(dt.loss > 0, "la bière perdue se compte (%d €)" % dt.loss)
+			var ph: Phone = _main.hud.phone
+			ph.open()
+			await wait(0.7)
+			ph.open_app("compta")
+			await wait(0.4)
+			await shot("compta")
+			ph.close()
+		var before := Game.money
+		var ch := Game.charges(5)
+		var expect := 0
+		for k in ch:
+			expect += int(ch[k])
+		check(ch["Loyer"] == Game.RENT + Game.RENT_ZONE and ch["Électricité"] == 5 * Game.POWER_PER_MACHINE, "loyer et électricité (%s)" % str(ch))
+		Game.set_open(false)
+		Game.end_night()
+		check(before - Game.money == expect + Game.salaries(), "charges prélevées à la fermeture (%d €)" % (before - Game.money))
+	check(Game.history.size() == 3, "trois nuits dans l'historique (%d)" % Game.history.size())
+	var last: Dictionary = Game.history[-1]
+	check(int(last.result) == int(last.income) - int(last.spent) - int(last.salaries) - int(last.charges), "résultat de la nuit (%d €)" % int(last.result))
+	var ph: Phone = _main.hud.phone
+	ph.open()
+	await wait(0.7)
+	ph.open_app("compta")
+	await wait(0.4)
+	await shot("compta_historique")
+	ph.close()
+	Game.save_game()
+	Game.history = []
+	Game.load_game()
+	check(Game.history.size() == 3, "l'historique est sauvegardé")
+	# Refusing a glass to a client who can hardly stand.
+	var w2 := await _new_game()
+	var n := _spawn(w2, Vector3(-6, 0.1, 9))
+	await wait(0.3)
+	n.state = "commande"
+	n.order = "kro"
+	n.drunk = 0.8
+	var a := n.hold_action(w2.player)
+	check(a.get("job", "") == "refuse", "le patron peut refuser un client ivre (%s)" % a.get("text", "rien"))
+	var refus := int(Game.tonight.refus)
+	n.hold_done(w2.player, a)
+	check(int(Game.tonight.refus) == refus + 1 and n.state == "leave", "refusé : il rentre chez lui (%s)" % n.state)
+	n.drunk = 0.3
+	n.state = "commande"
+	check(n.hold_action(w2.player).get("job", "") == "hint", "un client sobre, on le sert")
 
 
 ## Every phone app, after a couple of evenings, for screenshots.

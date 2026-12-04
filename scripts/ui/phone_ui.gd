@@ -17,6 +17,7 @@ const APPS := [
 	["bank", "Banque", Color(0.1, 0.45, 0.35)],
 	["jobs", "Embauche", Color(0.25, 0.55, 0.95)],
 	["avis", "Avis", Color(0.92, 0.25, 0.35)],
+	["compta", "Compta", Color(0.32, 0.22, 0.55)],
 	["travaux", "Travaux", Color(0.35, 0.36, 0.42)],
 ]
 
@@ -104,6 +105,7 @@ func open_app(a: String) -> void:
 		"jobs": _jobs()
 		"avis": _avis()
 		"travaux": _travaux()
+		"compta": _compta()
 
 
 func back() -> void:
@@ -215,7 +217,7 @@ func _draw_status(c: Control) -> void:
 
 
 func _header_dark() -> bool:
-	return app in ["shop", "sms", "thread", "bank", "jobs", "avis", "brass", "travaux"]
+	return app in ["shop", "sms", "thread", "bank", "jobs", "avis", "brass", "travaux", "compta"]
 
 
 ## App icon: rounded square with a drawn glyph.
@@ -255,6 +257,12 @@ static func draw_icon(c: Control, id: String, r: Rect2, col: Color) -> void:
 			c.draw_rect(Rect2(m + Vector2(2, 6) * s, Vector2(20, 14) * s), Color(1, 1, 1, 0.8))
 		"avis":
 			c.draw_colored_polygon(star(m, 24 * s, 10 * s), w)
+		"compta":
+			# A little bar chart and its trend line.
+			for k in 4:
+				var hh: float = [14, 24, 18, 30][k] * s
+				c.draw_rect(Rect2(m + Vector2(-22 + k * 12, 18) * s - Vector2(0, hh), Vector2(8 * s, hh)), w)
+			c.draw_polyline(PackedVector2Array([m + Vector2(-20, 0) * s, m + Vector2(-6, -10) * s, m + Vector2(6, -4) * s, m + Vector2(22, -20) * s]), Color(1, 0.85, 0.3), 3 * s)
 		"travaux":
 			# Hard hat over a little brick wall.
 			for k in 3:
@@ -1122,3 +1130,197 @@ func show_banner(m: Dictionary) -> void:
 	v.add_child(t)
 	_banner_t = 3.6
 	_banner.visible = true
+
+# ---------------------------------------------------------------- Compta
+
+const INK := Color(0.1, 0.1, 0.12)
+const GREY := Color(0.45, 0.45, 0.48)
+const PLUS := Color(0.1, 0.55, 0.3)
+const MINUS := Color(0.8, 0.25, 0.2)
+
+
+## One line of figures: what, how much.
+func _kv(card: Control, what: String, value: String, col := INK, bold := true) -> void:
+	var h := _row(card)
+	var a := lbl(what, 18, Color(0.35, 0.35, 0.38))
+	a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(a)
+	h.add_child(lbl(value, 19, col, bold))
+
+
+static func _money(n: int, sign := false) -> String:
+	return ("+" if sign and n > 0 else ("-" if n < 0 else "")) + Game.fmt(absi(n))
+
+
+## The bar's numbers: tonight as it goes, each beer, what was asked for and not on tap, how
+## drunk the room got, what went wrong, last night's result and the nights before.
+func _compta() -> void:
+	var v := _frame("Compta", Color(0.32, 0.22, 0.55), Color.WHITE, "Les chiffres de ton bar")
+	var t: Dictionary = Game.tonight
+	var dt := Game.drink_totals()
+	# --- tonight, live
+	var s := _card(v)
+	s.add_child(lbl("Ce soir · jour %d (en direct)" % Game.day, 19, INK, true))
+	_kv(s, "Bière vendue (dans la caisse du zinc)", _money(dt.ca), PLUS)
+	_kv(s, "Coût des fûts tirés", _money(-dt.cost), MINUS)
+	_kv(s, "Marge sur la bière", _money(dt.marge, true), PLUS if dt.marge >= 0 else MINUS)
+	_kv(s, "Bière perdue (débordée, renversée)", _money(-dt.loss), MINUS if dt.loss > 0 else GREY)
+	_kv(s, "Argent encaissé", _money(int(t.income)), PLUS)
+	_kv(s, "Clients · verres servis", "%d · %d" % [int(t.clients), int(t.served)])
+	_kv(s, "Refus de service · servis trop ivres", "%d · %d" % [int(t.get("refus", 0)), int(t.get("servi_ivre", 0))], MINUS if int(t.get("servi_ivre", 0)) > 0 else INK)
+	# --- each beer
+	v.add_child(lbl("Par bière, ce soir", 19, INK, true))
+	var beers := []
+	for d in Catalog.DRINKS:
+		if int(t.ventes.get(d, 0)) > 0 or float(t.tires.get(d, 0.0)) > 0.0:
+			beers.append(d)
+	var bc := _card(v)
+	if beers.is_empty():
+		bc.add_child(lbl("Rien de vendu pour l'instant.", 18, GREY))
+	else:
+		beers.sort_custom(func(a: String, b: String) -> bool: return int(t.ca.get(a, 0)) > int(t.ca.get(b, 0)))
+		var top := 1
+		for d in beers:
+			top = maxi(top, int(t.ca.get(d, 0)))
+		var chart := Painter.new(func(c: Control) -> void:
+			var y := 0.0
+			for d in beers:
+				var dd: Dictionary = Catalog.DRINKS[d]
+				var ca := int(t.ca.get(d, 0))
+				var cost := float(t.tires.get(d, 0.0)) * Game.demi_cost(d)
+				var logo := load(dd.logo) as Texture2D
+				if logo:
+					c.draw_texture_rect(logo, Rect2(0, y, 34, 34), false)
+				c.draw_string(font(true), Vector2(42, y + 15), dd.marque, HORIZONTAL_ALIGNMENT_LEFT, 160, 15, INK)
+				c.draw_string(font(), Vector2(42, y + 32), "%d verres · %d demis tirés" % [int(t.ventes.get(d, 0)), roundi(float(t.tires.get(d, 0.0)))], HORIZONTAL_ALIGNMENT_LEFT, 200, 13, GREY)
+				var x0 := 250.0
+				var w := c.size.x - x0 - 70.0
+				c.draw_style_box(flat(Color(0, 0, 0, 0.06), 5, 0), Rect2(x0, y + 6, w, 22))
+				c.draw_style_box(flat(dd.color.darkened(0.1), 5, 0), Rect2(x0, y + 6, maxf(4.0, w * ca / top), 22))
+				var cw := w * minf(cost / maxf(1.0, top), 1.0)
+				c.draw_rect(Rect2(x0, y + 24, cw, 4), MINUS)
+				c.draw_string(font(true), Vector2(c.size.x - 64, y + 23), Game.fmt(ca), HORIZONTAL_ALIGNMENT_RIGHT, 64, 16, PLUS if ca >= cost else MINUS)
+				y += 42.0)
+		chart.custom_minimum_size = Vector2(0, 42 * beers.size())
+		bc.add_child(chart)
+		bc.add_child(lbl("Barre : ce qu'elle a rapporté · trait rouge : ce qu'ont coûté ses demis.", 14, GREY, false, true))
+	# --- what was asked for and not on tap
+	if not t.demande.is_empty():
+		v.add_child(lbl("Demandé, mais pas au robinet", 19, INK, true))
+		var dc := _card(v)
+		var ds: Array = t.demande.keys()
+		ds.sort_custom(func(a: String, b: String) -> bool: return int(t.demande[a]) > int(t.demande[b]))
+		for d in ds:
+			_kv(dc, Catalog.DRINKS[d].marque if Catalog.DRINKS.has(d) else d, "%d fois" % int(t.demande[d]), Color(0.75, 0.45, 0.05))
+		dc.add_child(lbl("Ces clients ont pris autre chose en râlant. Un fût de plus à la carte ?", 14, GREY, false, true))
+	# --- how drunk the room is
+	v.add_child(lbl("Ivresse de la salle", 19, INK, true))
+	var ic := _card(v)
+	var samples: Array = t.ivresse
+	if samples.size() < 2:
+		ic.add_child(lbl("Pas encore assez de recul : une mesure par heure d'ouverture.", 16, GREY, false, true))
+	else:
+		var curve := Painter.new(func(c: Control) -> void:
+			var r := Rect2(30, 6, c.size.x - 40, c.size.y - 30)
+			c.draw_rect(r, Color(0, 0, 0, 0.03))
+			for lv in [0.25, 0.5, 0.75, 1.0]:
+				var yy: float = r.end.y - r.size.y * lv
+				c.draw_line(Vector2(r.position.x, yy), Vector2(r.end.x, yy), Color(0, 0, 0, 0.08), 1.0)
+				c.draw_string(font(), Vector2(0, yy + 5), "%d" % roundi(lv * 100), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, GREY)
+			var danger := r.end.y - r.size.y * 0.75
+			c.draw_rect(Rect2(r.position.x, r.position.y, r.size.x, danger - r.position.y), Color(0.9, 0.2, 0.2, 0.07))
+			var pts := PackedVector2Array()
+			for i in samples.size():
+				var x := r.position.x + r.size.x * i / float(samples.size() - 1)
+				pts.append(Vector2(x, r.end.y - r.size.y * clampf(float(samples[i].moy), 0.0, 1.0)))
+				c.draw_string(font(), Vector2(x - 10, c.size.y - 4), "%dh" % int(samples[i].h), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, GREY)
+				if int(samples[i].ivres) > 0:
+					c.draw_circle(pts[i], 5.0 + 1.5 * int(samples[i].ivres), Color(0.9, 0.2, 0.2, 0.5))
+			c.draw_polyline(pts, Color(0.55, 0.3, 0.85), 3.0, true))
+		curve.custom_minimum_size = Vector2(0, 170)
+		ic.add_child(curve)
+		ic.add_child(lbl("Ivresse moyenne des clients ; les ronds rouges : combien sont au-delà de 75 %.", 14, GREY, false, true))
+	# --- what went wrong
+	var inc: Array = t.incidents
+	v.add_child(lbl("Incidents (%d)" % inc.size(), 19, INK, true))
+	var nc := _card(v)
+	if inc.is_empty():
+		nc.add_child(lbl("Rien à signaler.", 18, GREY))
+	var counts := {}
+	for e in inc:
+		counts[e.kind] = int(counts.get(e.kind, 0)) + 1
+	if not counts.is_empty():
+		var parts := PackedStringArray()
+		for k in counts:
+			parts.append("%s ×%d" % [k, counts[k]])
+		nc.add_child(lbl(" · ".join(parts), 16, MINUS, true, true))
+	for e in inc.slice(maxi(0, inc.size() - 8)):
+		_kv(nc, "%s · %s" % [e.t, e.who], str(e.kind), MINUS, false)
+	# --- last night's result
+	var ln: Dictionary = Game.last_night
+	if not ln.is_empty():
+		v.add_child(lbl("Résultat de la nuit dernière (jour %d)" % int(ln.get("day", Game.day - 1)), 19, INK, true))
+		var rc := _card(v)
+		var ldt := Game.drink_totals(ln)
+		_kv(rc, "Argent encaissé", _money(int(ln.income)), PLUS)
+		_kv(rc, "dont bière vendue", _money(ldt.ca), GREY, false)
+		_kv(rc, "Achats (fûts, matériel, travaux)", _money(-int(ln.spent)), MINUS)
+		_kv(rc, "Salaires", _money(-int(ln.get("salaries", 0))), MINUS)
+		var ch: Dictionary = ln.get("charges", {})
+		var fixed := 0
+		for k in ch:
+			_kv(rc, k, _money(-int(ch[k])), MINUS, false)
+			fixed += int(ch[k])
+		var res := int(ln.income) - int(ln.spent) - int(ln.get("salaries", 0)) - fixed
+		_kv(rc, "Résultat", _money(res, true), PLUS if res >= 0 else MINUS)
+	# --- the nights before
+	var hist: Array = Game.history.slice(maxi(0, Game.history.size() - 14))
+	v.add_child(lbl("Les dernières nuits", 19, INK, true))
+	var hc := _card(v)
+	if hist.size() < 2:
+		hc.add_child(lbl("Les courbes apparaissent après deux nuits.", 16, GREY))
+	else:
+		var top := 1
+		var low := 0
+		var most := 1
+		for n in hist:
+			top = maxi(top, int(n.income))
+			low = mini(low, int(n.result))
+			most = maxi(most, int(n.clients))
+		var graph := Painter.new(func(c: Control) -> void:
+			var r := Rect2(44, 8, c.size.x - 54, c.size.y - 32)
+			var span := float(top - low)
+			var y_of := func(val: float) -> float: return r.end.y - r.size.y * (val - low) / span
+			c.draw_line(Vector2(r.position.x, y_of.call(0.0)), Vector2(r.end.x, y_of.call(0.0)), Color(0, 0, 0, 0.25), 1.5)
+			var bw := r.size.x / hist.size()
+			var inc_pts := PackedVector2Array()
+			var res_pts := PackedVector2Array()
+			for i in hist.size():
+				var n: Dictionary = hist[i]
+				var x := r.position.x + bw * (i + 0.5)
+				var ch_h := r.size.y * 0.35 * int(n.clients) / float(most)
+				c.draw_rect(Rect2(x - bw * 0.3, r.end.y - ch_h, bw * 0.6, ch_h), Color(0.4, 0.6, 0.95, 0.25))
+				inc_pts.append(Vector2(x, y_of.call(float(n.income))))
+				res_pts.append(Vector2(x, y_of.call(float(n.result))))
+				c.draw_string(font(), Vector2(x - 8, c.size.y - 6), "J%d" % int(n.day), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, GREY)
+				if int(n.incidents) > 0:
+					c.draw_circle(Vector2(x, r.position.y + 6), 3.0 + int(n.incidents), Color(0.9, 0.2, 0.2, 0.55))
+			c.draw_polyline(inc_pts, PLUS, 3.0, true)
+			c.draw_polyline(res_pts, Color(0.55, 0.3, 0.85), 3.0, true)
+			c.draw_string(font(), Vector2(0, r.position.y + 10), Game.fmt(top), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, GREY)
+			c.draw_string(font(), Vector2(0, y_of.call(0.0) + 4), "0", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, GREY))
+		graph.custom_minimum_size = Vector2(0, 200)
+		hc.add_child(graph)
+		hc.add_child(lbl("Vert : encaissé · violet : résultat · bleu : clients · rouge : incidents.", 14, GREY, false, true))
+	# --- the fixed costs, so there is no surprise
+	v.add_child(lbl("Charges de chaque nuit", 19, INK, true))
+	var fc := _card(v)
+	var now := Game.charges(_machines())
+	for k in now:
+		_kv(fc, k, _money(-int(now[k])), MINUS, false)
+	fc.add_child(lbl("Prélevées à la fermeture. Le loyer monte avec chaque zone ouverte, l'électricité avec chaque machine, l'assurance avec chaque incident de la nuit.", 14, GREY, false, true))
+
+
+func _machines() -> int:
+	var w: World = phone.hud.world if phone and phone.hud else null
+	return int(w.night_metrics().get("machines", 0)) if w else 0

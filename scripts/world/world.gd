@@ -516,6 +516,7 @@ func _process(delta: float) -> void:
 		return
 	var dt := delta * fast_forward
 	Game.minutes += dt * Game.MINUTES_PER_SECOND
+	_sample_drunk()
 	if Game.is_open and Game.minutes >= Game.LAST_CALL:
 		Game.set_open(false)
 		_refresh_sign()
@@ -967,6 +968,27 @@ func beauty() -> float:
 	return _beauty
 
 
+var _drunk_hour := -1
+
+
+## Once an hour while the bar is open: how drunk the room is (for the Compta app).
+func _sample_drunk() -> void:
+	var h := int(Game.minutes / 60.0)
+	if not Game.is_open or h == _drunk_hour:
+		return
+	_drunk_hour = h
+	var n := 0
+	var sum := 0.0
+	var high := 0
+	for c in get_tree().get_nodes_in_group("npc"):
+		if c is Npc and c.role == "client" and not c.thrown:
+			n += 1
+			sum += c.drunk
+			if c.drunk >= 0.75:
+				high += 1
+	Game.tonight.ivresse.append({"h": h % 24, "moy": sum / maxf(1.0, n), "ivres": high, "clients": n})
+
+
 ## Figures for the evening reviews.
 func night_metrics() -> Dictionary:
 	var mess := 0
@@ -977,7 +999,11 @@ func night_metrics() -> Dictionary:
 	for p in attractions():
 		if p.id != "comptoir" and not p.data.get("need_only", false):
 			kinds[p.id] = true
-	return {"beauty": beauty(), "mess": mess, "fun": kinds.size() + (1 if has_item("comptoir") else 0)}
+	var machines := 0
+	for p in attractions():
+		if not p.data.get("need_only", false):
+			machines += 1
+	return {"beauty": beauty(), "mess": mess, "fun": kinds.size() + (1 if has_item("comptoir") else 0), "machines": machines}
 
 
 # ---------------------------------------------------------------- queries used by people

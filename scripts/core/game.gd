@@ -63,6 +63,16 @@ var ever_opened := false
 
 ## Night ledger, reset every day.
 var tonight := {}
+## The nights gone by, newest last (see _night_summary): what the Compta app draws.
+var history: Array = []
+const HISTORY_KEEP := 30
+## Fixed costs, taken every night (see charges()).
+const RENT := 30                # the base rent; each zone cleared adds RENT_ZONE
+const RENT_ZONE := 15
+const POWER_PER_MACHINE := 2    # electricity, a machine plugged in for the night
+const WATER := 4                # water: the base, plus a little per glass washed
+const INSURANCE := 10           # the premium, and what each incident of the night adds
+const INSURANCE_PER_INCIDENT := 4
 var last_night := {}
 
 
@@ -108,11 +118,79 @@ func reset() -> void:
 	paused = false
 	_new_ledger()
 	last_night = {}
+	history = []
 
 
 func _new_ledger() -> void:
 	tonight = {"income": 0, "clients": 0, "happy": 0, "angry": 0, "fights": 0, "kicked": 0, "repairs": 0, "cleaned": 0, "rep": 0.0, "spent": 0,
-		"complaints": {}, "perfect": 0, "served": 0, "metrics": {}}
+		"complaints": {}, "perfect": 0, "served": 0, "metrics": {},
+		# Per drink id: glasses sold, their takings, demis drawn from the kegs, demis lost,
+		# and how often it was asked for and not on tap.
+		"ventes": {}, "ca": {}, "tires": {}, "pertes": {}, "demande": {},
+		# The room's drunkenness, one sample an hour: {h, moy, ivres, clients}.
+		"ivresse": [],
+		# What went wrong, as it happened: {t, kind, who}.
+		"incidents": [],
+		"refus": 0, "servi_ivre": 0}
+
+
+## A glass of drink d sold at `price` (paid into the counter's till).
+func sale(d: String, price: int) -> void:
+	tonight.ventes[d] = int(tonight.ventes.get(d, 0)) + 1
+	tonight.ca[d] = int(tonight.ca.get(d, 0)) + price
+
+
+## Demis of drink d drawn from a keg (sold or not).
+func drawn(d: String, demis: float) -> void:
+	tonight.tires[d] = float(tonight.tires.get(d, 0.0)) + demis
+
+
+## Demis of drink d that nobody paid for: over the brim at the tap, spilt by a client.
+func lost(d: String, demis: float) -> void:
+	if d == "" or demis <= 0.0:
+		return
+	tonight.pertes[d] = float(tonight.pertes.get(d, 0.0)) + demis
+
+
+## Something went wrong tonight (a fall, a knock-out, a client thrown out...).
+func incident(kind: String, who := "") -> void:
+	tonight.incidents.append({"t": clock_text(), "kind": kind, "who": who})
+	if tonight.incidents.size() > 80:
+		tonight.incidents.pop_front()
+
+
+## What a demi of drink d costs (its keg's price over 30 demis).
+static func demi_cost(d: String) -> float:
+	var it: Dictionary = Catalog.ITEMS.get("fut_" + d, {})
+	return float(it.get("price", 0)) / 30.0
+
+
+## Tonight's figures for the drinks: takings, cost of what was drawn, losses (in euros).
+func drink_totals(night: Dictionary = {}) -> Dictionary:
+	var n: Dictionary = night if not night.is_empty() else tonight
+	var ca := 0
+	var cost := 0.0
+	var loss := 0.0
+	for d in n.get("ca", {}):
+		ca += int(n.ca[d])
+	for d in n.get("tires", {}):
+		cost += float(n.tires[d]) * demi_cost(d)
+	for d in n.get("pertes", {}):
+		loss += float(n.pertes[d]) * demi_cost(d)
+	return {"ca": ca, "cost": int(round(cost)), "loss": int(round(loss)), "marge": ca - int(round(cost))}
+
+
+## The fixed costs of a night: rent (bigger with each zone cleared), electricity for the
+## machines plugged in, water, insurance (dearer with each incident).
+func charges(machines: int) -> Dictionary:
+	var washed := int(tonight.get("served", 0))
+	var incidents: int = int(tonight.get("fights", 0)) + int(tonight.get("kicked", 0)) + (tonight.get("incidents", []) as Array).size()
+	return {
+		"Loyer": RENT + RENT_ZONE * zones_cleared.size(),
+		"Électricité": POWER_PER_MACHINE * machines,
+		"Eau": WATER + washed / 10,
+		"Assurance": INSURANCE + INSURANCE_PER_INCIDENT * incidents,
+	}
 
 
 func complain(reason: String) -> void:
@@ -226,9 +304,19 @@ func end_night() -> Dictionary:
 	money -= pay
 	if pay > 0:
 		_book("Salaires de la nuit", -pay)
+	var ch := charges(int(tonight.get("metrics", {}).get("machines", 0)))
+	var fixed := 0
+	for k in ch:
+		money -= int(ch[k])
+		fixed += int(ch[k])
+		_book(k, -int(ch[k]))
+	tonight.charges = ch
 	_night_reviews()
 	tonight.salaries = pay
 	tonight.day = day
+	history.append(_night_summary(pay, fixed))
+	if history.size() > HISTORY_KEEP:
+		history.pop_front()
 	last_night = tonight.duplicate()
 	day += 1
 	minutes = DAY_START
@@ -249,7 +337,7 @@ func end_night() -> Dictionary:
 		notify("Travaux", "Faux plafond rehaussé à %s m ! Ça respire dans ton bar, patron." % str(Catalog.CEILINGS[ceiling].h).replace(".", ","))
 	ceiling_work = -1
 	_new_ledger()
-	money_changed.emit(money, -pay)
+	money_changed.emit(money, -pay - fixed)
 	day_started.emit(day)
 	new_market()
 	notify("Banque", "Bonjour, solde de votre compte pro au réveil : %s. Bonne journée !" % fmt(money))
@@ -319,6 +407,24 @@ static func fmt(amount: int) -> String:
 	return ("-" if amount < 0 else "") + s + out + " €"
 
 
+## One line of history for the night that ends.
+func _night_summary(pay: int, fixed: int) -> Dictionary:
+	var dt := drink_totals()
+	var drunk := 0.0
+	for s in tonight.ivresse:
+		drunk = maxf(drunk, float(s.moy))
+	var g := 0.0
+	for k in grades:
+		g += float(grades[k])
+	return {
+		"day": day, "income": int(tonight.income), "spent": int(tonight.spent), "salaries": pay, "charges": fixed,
+		"result": int(tonight.income) - int(tonight.spent) - pay - fixed,
+		"ca": dt.ca, "cost": dt.cost, "loss": dt.loss, "clients": int(tonight.clients), "served": int(tonight.served),
+		"drunk": drunk, "incidents": tonight.incidents.size() + int(tonight.fights), "rep": float(tonight.rep),
+		"note": g / maxf(1.0, grades.size()),
+	}
+
+
 func has_save() -> bool:
 	return FileAccess.file_exists(SAVE_PATH)
 
@@ -327,7 +433,7 @@ func save_game() -> void:
 	var data := {
 		"version": 1, "money": money, "day": day, "reputation": reputation, "orders": orders, "deliveries": deliveries,
 		"stock": stock, "staff": staff, "staff_pending": staff_pending, "zones": zones_cleared, "works": works, "walls": wall_finish, "grades": grades, "market": market, "trend": trend, "ceiling": ceiling, "ceiling_work": ceiling_work, "layout": layout,
-		"tutorial": tutorial_step, "ever_opened": ever_opened, "needs_intro": needs_intro, "small_room": true, "last_night": last_night, "taps": taps, "glasses": glasses_total,
+		"tutorial": tutorial_step, "ever_opened": ever_opened, "needs_intro": needs_intro, "small_room": true, "last_night": last_night, "taps": taps, "glasses": glasses_total, "history": history,
 		"messages": messages.slice(0, 40), "ledger": ledger.slice(0, 40), "reviews": reviews.slice(0, 20),
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
@@ -370,6 +476,7 @@ func load_game() -> bool:
 	tutorial_step = int(data.get("tutorial", 99))
 	ever_opened = bool(data.get("ever_opened", true))
 	last_night = data.get("last_night", {})
+	history = data.get("history", [])
 	if data.has("taps"):
 		taps = data.taps
 	elif data.has("kegs"):

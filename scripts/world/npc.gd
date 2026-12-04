@@ -61,6 +61,10 @@ var drunk: float:
 			avatar.drunk = v
 var _tick := 0
 var _drunk_fall := false
+## This drunk, the boss can refuse him a glass (hold [E] at the bar); serving him anyway is
+## noted (Game.tonight.servi_ivre: the licence).
+const REFUSE_FROM := 0.7
+const SERVED_DRUNK := 0.85
 var _state_before_fall := ""
 ## Bar-wide limit on thought bubbles, so the room doesn't turn into a comic strip.
 static var _last_thought_ms := -100000
@@ -220,6 +224,7 @@ func _physics_process(delta: float) -> void:
 func _body_fell() -> void:
 	if ko or thrown:
 		return
+	Game.incident("ivre mort" if avatar.out_cold else "chute", display_name)
 	_drunk_fall = true
 	_state_before_fall = state
 	_leave_slot()
@@ -547,9 +552,7 @@ func _order_drink() -> void:
 	if wish != order:
 		text = "Pas de %s ? Bon… %s alors." % [Catalog.DRINKS[wish].marque, d.name]
 		sat -= 2.0
-		var dem: Dictionary = Game.tonight.get("demande", {})
-		dem[wish] = int(dem.get(wish, 0)) + 1
-		Game.tonight["demande"] = dem
+		Game.tonight.demande[wish] = int(Game.tonight.demande.get(wish, 0)) + 1
 	timer = SERVE_PATIENCE * randf_range(0.85, 1.15)
 	_order_time = timer
 	say(text, (d.color as Color).lerp(Color.WHITE, 0.45), 2.0)
@@ -601,9 +604,11 @@ func receive(g: Dictionary) -> bool:
 	var price := int(Catalog.DRINKS[order].get("prix", 3))
 	var res := p.use_done(1.0, price)
 	if res == "ok":
-		var sales: Dictionary = Game.tonight.get("ventes", {})
-		sales[order] = int(sales.get(order, 0)) + 1
-		Game.tonight["ventes"] = sales
+		Game.sale(order, price)
+	if drunk >= SERVED_DRUNK:
+		# Serving a man who can hardly stand: the licence will hear of it.
+		Game.tonight.servi_ivre = int(Game.tonight.get("servi_ivre", 0)) + 1
+		Game.incident("servi ivre", display_name)
 	if res == "ok" and q == "parfait":
 		var tip := 2 if float(Catalog.DRINKS[order].get("tirage", 1.0)) >= 1.0 else 4
 		p.cash = mini(p.cash + tip, int(p.data.get("cap", 60)))
@@ -730,6 +735,9 @@ func _glass_dropped(g: Chope) -> void:
 	if not is_instance_valid(g.rb):
 		return
 	var at := g.rb.global_position
+	if g.fill > 0.05:
+		# Spilt on the way down: beer paid for, but on the floor.
+		Game.lost(g.drink, g.fill)
 	g.rb.queue_free()
 	if world:
 		DirtyGlass.put_down(world, at, global_position)
@@ -943,6 +951,7 @@ func knock_out(push: Vector3, by: Npc = null) -> void:
 	Sfx.play_at("thud", global_position, 0.6, 2.0)
 	say("Dans les pommes !", Color(1, 0.6, 0.6), 2.0)
 	Game.tonight.fights += 1
+	Game.incident("KO", display_name)
 	Game.add_reputation(-1.5)
 	world.knocked_out(self, by)
 
@@ -1016,6 +1025,7 @@ func throw_out() -> void:
 	say("Je reviendrai !", UiTheme.BAD, 2.0)
 	Sfx.play_at("thud", global_position, 1.3, 2.0)
 	Game.tonight.kicked += 1
+	Game.incident("expulsé", display_name)
 	Game.add_reputation(2.0)
 	world.thrown_out(self)
 
@@ -1035,6 +1045,9 @@ func hold_action(actor: Node) -> Dictionary:
 		var c: Dictionary = actor.carry
 		if c.get("kind", "") == "verre" and c.get("drink", "") != "":
 			return {"text": "Servir %s" % Catalog.DRINKS[c.drink].name, "time": 0.0, "job": "give", "verb": "Service"}
+		if drunk >= REFUSE_FROM:
+			# He wants another one, and he can hardly stand: the boss may say no.
+			return {"text": "Refuser de servir %s (ivre à %d %%)" % [display_name, roundi(drunk * 100.0)], "time": 0.9, "job": "refuse", "verb": "Refus"}
 		return {"text": "Il veut %s" % want, "time": 1.0, "job": "hint"}
 	if state == "commande" and not ko and r == "caisse":
 		return {"text": "Servir %s" % display_name, "time": 1.1, "job": "serve", "verb": "Service"}
@@ -1072,10 +1085,25 @@ func hold_done(_actor: Node, action: Dictionary) -> void:
 				if receive(info):
 					_actor.carry = {}
 					Sfx.play_at("click", global_position + Vector3(0, 1.1, 0), 1.5, -10.0)
+		"refuse":
+			refuse()
 		"wake":
 			Sfx.play_at("splat", global_position, 1.2)
 			ko_timer = 0.0
 			wake_up()
+
+
+## The boss will not serve him another: he grumbles and goes home (most of the time), or
+## takes it badly. No sale, but no man out cold on the floor either.
+func refuse() -> void:
+	if state != "commande":
+		return
+	Game.tonight.refus = int(Game.tonight.get("refus", 0)) + 1
+	Game.incident("refusé", display_name)
+	say(["Quoi ?! Juste une petite dernière…", "T'es pas drôle, patron.", "Bon, bon… j'rentre.", "C'est un scandale !"][randi() % 4], Color(1, 0.75, 0.55), 2.5)
+	sat -= 6.0
+	_drop_target("")
+	_leave()
 
 
 func hold_pos() -> Vector3:
