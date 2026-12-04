@@ -5,7 +5,8 @@ extends Node3D
 ## - take a clean glass from the mat ([E]), it comes into your hand;
 ## - aim at the right tap and hold [E]: the glass goes under the spout, the lever is
 ##   pulled; let go at the white line and the full glass comes back into your hand;
-## - kegs under the counter feed the taps, they run dry and must be swapped;
+## - kegs under the counter feed the taps (any keg on any tap: Game.taps), they run dry and
+##   must be swapped; each tap's handle and keg wear the beer's label;
 ## - clean glasses wait upside down on the mat, dirty ones come back to the sink.
 ## Local axes of the counter: +Z faces the clients, the bartender stands at -Z.
 
@@ -33,11 +34,23 @@ static func of(world: Node) -> Bar:
 	return null
 
 
+## The drink on tap i ("" with no keg).
 static func drink_of(i: int) -> String:
-	for d in Catalog.DRINKS:
-		if int(Catalog.DRINKS[d].tap) == i:
-			return d
-	return ""
+	return str(Game.taps[i].drink) if i < Game.taps.size() else ""
+
+
+## Demis left in the keg of tap i (-1: no keg).
+static func tap_left(i: int) -> float:
+	return float(Game.taps[i].left) if i < Game.taps.size() else -1.0
+
+
+## The tap pouring drink d (the fullest of them), or -1.
+static func tap_of(d: String) -> int:
+	var best := -1
+	for i in Game.taps.size():
+		if drink_of(i) == d and tap_left(i) >= 0.5 and (best < 0 or tap_left(i) > tap_left(best)):
+			best = i
+	return best
 
 
 static func tap_x(i: int) -> float:
@@ -101,17 +114,19 @@ func broken() -> bool:
 func refresh() -> void:
 	for i in 3:
 		var d := drink_of(i)
-		var have: bool = float(Game.kegs.get(d, -1.0)) >= 0.0
+		var have: bool = d != "" and tap_left(i) >= 0.0
+		if kegs[i] != null and (not have or kegs[i].get_meta("drink", "") != d):
+			kegs[i].queue_free()
+			kegs[i] = null
 		if have and kegs[i] == null:
 			var k := Props.blend("bar/fut")
 			k.position = keg_pos(i)
 			k.rotation.y = randf() * TAU
-			_tint_keg(k, d)
+			label_keg(k, d)
+			k.set_meta("drink", d)
 			add_child(k)
 			kegs[i] = k
-		elif not have and kegs[i] != null:
-			kegs[i].queue_free()
-			kegs[i] = null
+		_label_handle(i, d)
 	for c in _rack.get_children():
 		c.queue_free()
 	var n := mini(Game.glasses_clean, 12)
@@ -127,23 +142,75 @@ func refresh() -> void:
 		_rack.add_child(g)
 
 
-func _tint_keg(k: Node3D, d: String) -> void:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = Catalog.DRINKS[d].color
-	m.roughness = 0.4
+## A keg's band wears the beer's label (models/bar/bieres/<id>_bande.png).
+static func label_keg(k: Node3D, d: String) -> void:
+	if not Catalog.DRINKS.has(d):
+		return
+	if not _band_mats.has(d):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color.WHITE
+		var tex := load("res://models/bar/bieres/%s_bande.png" % d) as Texture2D
+		if tex:
+			m.albedo_texture = tex
+		else:
+			m.albedo_color = Catalog.DRINKS[d].color
+		m.roughness = 0.4
+		_band_mats[d] = m
 	for mi: MeshInstance3D in k.find_children("*", "MeshInstance3D", true, false):
 		for s in mi.mesh.get_surface_count():
 			var src := mi.mesh.surface_get_material(s)
 			if src and src.resource_name == "bande":
-				mi.set_surface_override_material(s, m)
+				mi.set_surface_override_material(s, _band_mats[d])
 
 
+static var _band_mats := {}
+static var _logo_mats := {}
+var _handles: Array = [null, null, null]
+
+
+## The beer's label as a little plate on tap i's handle (none without a keg).
+func _label_handle(i: int, d: String) -> void:
+	if i >= levers.size() or levers[i] == null:
+		return
+	if _handles[i] == null:
+		var q := MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2(0.085, 0.085)
+		q.mesh = qm
+		q.position = Vector3(0, 0.16, 0.012)
+		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		(levers[i] as Node3D).add_child(q)
+		_handles[i] = q
+	var q: MeshInstance3D = _handles[i]
+	q.visible = d != ""
+	if d != "":
+		q.material_override = logo_material(d)
+
+
+## A see-through material with the beer's label (shared, both sides).
+static func logo_material(d: String) -> StandardMaterial3D:
+	if not _logo_mats.has(d):
+		var m := StandardMaterial3D.new()
+		m.albedo_texture = load(Catalog.DRINKS[d].logo)
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		m.alpha_scissor_threshold = 0.3
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		m.roughness = 0.5
+		_logo_mats[d] = m
+	return _logo_mats[d]
+
+
+## Demis left of drink d on the taps (the fullest keg of it), -1 when none is plugged.
 func keg_left(d: String) -> float:
-	return float(Game.kegs.get(d, -1.0))
+	var best := -1.0
+	for i in Game.taps.size():
+		if drink_of(i) == d:
+			best = maxf(best, tap_left(i))
+	return best
 
 
 func available(d: String) -> bool:
-	return keg_left(d) >= 0.5
+	return tap_of(d) >= 0
 
 
 # ---------------------------------------------------------------- per-frame
@@ -158,7 +225,7 @@ func _process(delta: float) -> void:
 			(levers[i] as Node3D).rotation.x = _pull[i]
 		var st: MeshInstance3D = _streams[i]
 		var g: Glass = under[i]
-		st.visible = _pouring[i] and absf(_pull[i]) > 0.3 and available(drink_of(i))
+		st.visible = _pouring[i] and absf(_pull[i]) > 0.3 and tap_left(i) >= 0.5
 		if st.visible:
 			running = true
 			running_fill = g.fill if g else 0.0
@@ -182,7 +249,7 @@ func _process(delta: float) -> void:
 func pour(i: int, delta: float, who: Node3D) -> void:
 	var d := drink_of(i)
 	if under[i] == null:
-		if not available(d) or who.get("carry") == null or who.carry.get("kind", "") != "verre" or who.carry.get("drink", "") != "":
+		if d == "" or tap_left(i) < 0.5 or who.get("carry") == null or who.carry.get("kind", "") != "verre" or who.carry.get("drink", "") != "":
 			return
 		who.carry = {}
 		var g := Glass.make(false, true)
@@ -198,11 +265,11 @@ func pour(i: int, delta: float, who: Node3D) -> void:
 	_pouring[i] = true
 	if absf(_pull[i]) < 0.3:
 		return
-	if not available(d):
+	if tap_left(i) < 0.5:
 		_sputter(i)
 		return
-	var add := delta * FILL_SPEED
-	_drain(d, add)
+	var add := delta * FILL_SPEED * float(Catalog.DRINKS[d].get("tirage", 1.0))
+	_drain(i, add)
 	if g.fill + add > 1.0:
 		g.set_fill(1.0)
 		if not g.get_meta("spilled", false):
@@ -287,21 +354,24 @@ func serve(i: int, client: Npc) -> void:
 
 ## Sophie pours off-screen: costs a glass and a serving like everybody else.
 func staff_pour(d: String) -> bool:
-	if Game.glasses_clean <= 0 or not available(d):
+	var i := tap_of(d)
+	if Game.glasses_clean <= 0 or i < 0:
 		return false
 	_take_glass()
-	_drain(d, 0.9)
+	_drain(i, 0.9)
 	refresh()
 	return true
 
 
-func _drain(d: String, amount: float) -> void:
-	var before := keg_left(d)
-	Game.kegs[d] = maxf(0.0, before - amount)
-	if before >= 0.5 and keg_left(d) < 0.5:
-		Game.notify("Jean-Mi (habitué)", "Patron ! %s fait pschitt, le fût est vide ! Faut changer le fût sous le zinc." % Catalog.DRINKS[d].name.capitalize())
-	elif before >= 5.0 and keg_left(d) < 5.0:
-		Game.notify("Jean-Mi (habitué)", "Psst, il reste à peine 5 demis de %s. Pense à en commander dans l'appli Boissons." % d)
+func _drain(i: int, amount: float) -> void:
+	var d := drink_of(i)
+	var before := tap_left(i)
+	Game.taps[i].left = maxf(0.0, before - amount)
+	var m: String = Catalog.DRINKS[d].marque if Catalog.DRINKS.has(d) else d
+	if before >= 0.5 and tap_left(i) < 0.5:
+		Game.notify("Jean-Mi (habitué)", "Patron ! La %s fait pschitt, le fût est vide ! Faut changer le fût sous le zinc." % m)
+	elif before >= 5.0 and tap_left(i) < 5.0:
+		Game.notify("Jean-Mi (habitué)", "Psst, il reste à peine 5 demis de %s. Pense à en commander dans l'appli Boissons." % m)
 
 
 func _take_glass() -> void:
@@ -319,14 +389,15 @@ func point_action(p: BarPoint, actor: Node) -> Dictionary:
 		return {}
 	var d := drink_of(p.index)
 	var dn: String = Catalog.DRINKS[d].name if d != "" else ""
+	var mq: String = Catalog.DRINKS[d].marque if d != "" else ""
 	match p.kind:
 		"tap":
 			var g: Glass = under[p.index]
 			var c: Dictionary = actor.carry
-			if keg_left(d) < 0.0:
-				return {"text": "Robinet de %s : pas de fût branché" % d, "job": "hint", "time": 1.0}
-			if not available(d):
-				return {"text": "Le fût de %s est vide : change-le sous le comptoir" % d, "job": "hint", "time": 1.0}
+			if d == "" or tap_left(p.index) < 0.0:
+				return {"text": "Robinet vide : branche un fût dessous", "job": "hint", "time": 1.0}
+			if tap_left(p.index) < 0.5:
+				return {"text": "Le fût de %s est vide : change-le sous le comptoir" % mq, "job": "hint", "time": 1.0}
 			if g:
 				if not c.is_empty():
 					return {"text": "Un verre attend sous ce robinet", "job": "hint", "time": 1.0}
@@ -335,7 +406,7 @@ func point_action(p: BarPoint, actor: Node) -> Dictionary:
 				return {"text": "Tirer %s" % dn, "job": "pour", "time": 9999.0}
 			if c.get("kind", "") == "verre":
 				return {"text": "Tu as déjà un verre plein en main", "job": "hint", "time": 1.0}
-			return {"text": "Robinet de %s : prends d'abord un verre propre" % d, "job": "hint", "time": 1.0}
+			return {"text": "Robinet de %s : prends d'abord un verre propre" % mq, "job": "hint", "time": 1.0}
 		"tapis":
 			var c: Dictionary = actor.carry
 			if not c.is_empty():
@@ -344,18 +415,17 @@ func point_action(p: BarPoint, actor: Node) -> Dictionary:
 				return {"text": "Plus de verre propre : lave les sales à la plonge", "job": "hint", "time": 1.0}
 			return {"text": "Prendre un verre propre", "job": "take_glass", "time": 0.0}
 		"keg":
-			var left := keg_left(d)
+			var left := tap_left(p.index)
 			var c: Dictionary = actor.carry
 			if c.get("kind", "") == "fut" and c.get("full", false):
-				if c.drink != d:
-					return {"text": "Ce fût de %s va sous le robinet de %s" % [c.drink, c.drink], "job": "hint", "time": 1.0}
+				var cm: String = Catalog.DRINKS[c.drink].marque if Catalog.DRINKS.has(c.drink) else str(c.drink)
 				if left < 0.0:
-					return {"text": "Brancher le fût de %s" % d, "job": "keg_in", "time": 1.4, "verb": "Branchement"}
-				return {"text": "Le fût de %s n'est pas encore vide (%d demis)" % [d, int(left)], "job": "hint", "time": 1.0}
+					return {"text": "Brancher le fût de %s" % cm, "job": "keg_in", "time": 1.4, "verb": "Branchement"}
+				return {"text": "Il y a déjà un fût de %s ici (%d demis)" % [mq, int(left)], "job": "hint", "time": 1.0}
 			if left >= 0.0 and left < 0.5 and c.is_empty():
-				return {"text": "Débrancher le fût de %s vide" % d, "job": "keg_out", "time": 1.0, "verb": "Débranchement"}
+				return {"text": "Débrancher le fût de %s vide" % mq, "job": "keg_out", "time": 1.0, "verb": "Débranchement"}
 			if left >= 0.0:
-				return {"text": "Fût de %s : encore %d demis" % [d, int(left)], "job": "hint", "time": 1.0}
+				return {"text": "Fût de %s : encore %d demis" % [mq, int(left)], "job": "hint", "time": 1.0}
 			return {}
 		"plonge":
 			var dirty := int(actor.carry.get("verres", 0)) if actor.carry.get("kind", "") == "verres" else 0
@@ -375,12 +445,12 @@ func point_done(p: BarPoint, actor: Node, a: Dictionary) -> void:
 				Sfx.play_at("click", p.global_position, 1.9, -12.0)
 				refresh()
 		"keg_in":
+			Game.taps[p.index] = {"drink": str(actor.carry.drink), "left": KEG_SERVINGS}
 			actor.carry = {}
-			Game.kegs[d] = KEG_SERVINGS
 			Sfx.play_at("unlock", p.global_position)
 			refresh()
 		"keg_out":
-			Game.kegs[d] = -1.0
+			Game.taps[p.index] = Game._no_keg()
 			actor.carry = {"kind": "fut", "drink": d, "full": false}
 			Sfx.play_at("thud", p.global_position, 1.4, -6.0)
 			refresh()

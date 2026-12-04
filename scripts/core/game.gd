@@ -29,8 +29,9 @@ var paused := false
 var orders: Array = []        # item ids delivered next morning
 var deliveries: Array = []    # parcels waiting at the door (item ids)
 var stock: Array = []         # unpacked but not placed (item ids)
-## Servings left in the keg under each tap (drink id -> demis), -1 = no keg plugged.
-var kegs := {}
+## The three taps of the counter: which keg is plugged under each ({drink: id, left: demis};
+## drink "" and left -1 = no keg). Any keg goes on any tap.
+var taps: Array = []
 var glasses_clean := 0
 var glasses_total := 0
 ## Phone data: SMS ({from, text, day, t, read}), bank statement ({label, amount, day, t}),
@@ -65,9 +66,13 @@ var tonight := {}
 var last_night := {}
 
 
+static func _no_keg() -> Dictionary:
+	return {"drink": "", "left": -1.0}
+
+
 func reset() -> void:
 	# Just enough for a new counter and a keg of blonde: everything else is earned.
-	money = int(round(float(Catalog.ITEMS.comptoir.price) * Catalog.NEW_MARKUP / 5.0)) * 5 + int(Catalog.ITEMS.fut_blonde.price)
+	money = int(round(float(Catalog.ITEMS.comptoir.price) * Catalog.NEW_MARKUP / 5.0)) * 5 + int(Catalog.ITEMS.fut_kro.price)
 	day = 1
 	minutes = DAY_START
 	is_open = false
@@ -76,7 +81,7 @@ func reset() -> void:
 	orders = []
 	deliveries = []
 	stock = []
-	kegs = {"blonde": -1.0, "ambree": -1.0, "limonade": -1.0}
+	taps = [_no_keg(), _no_keg(), _no_keg()]
 	glasses_clean = 6
 	glasses_total = 6
 	messages = []
@@ -322,7 +327,7 @@ func save_game() -> void:
 	var data := {
 		"version": 1, "money": money, "day": day, "reputation": reputation, "orders": orders, "deliveries": deliveries,
 		"stock": stock, "staff": staff, "staff_pending": staff_pending, "zones": zones_cleared, "works": works, "walls": wall_finish, "grades": grades, "market": market, "trend": trend, "ceiling": ceiling, "ceiling_work": ceiling_work, "layout": layout,
-		"tutorial": tutorial_step, "ever_opened": ever_opened, "needs_intro": needs_intro, "small_room": true, "last_night": last_night, "kegs": kegs, "glasses": glasses_total,
+		"tutorial": tutorial_step, "ever_opened": ever_opened, "needs_intro": needs_intro, "small_room": true, "last_night": last_night, "taps": taps, "glasses": glasses_total,
 		"messages": messages.slice(0, 40), "ledger": ledger.slice(0, 40), "reviews": reviews.slice(0, 20),
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
@@ -342,8 +347,8 @@ func load_game() -> bool:
 	day = int(data.get("day", 1))
 	reputation = float(data.get("reputation", 0.0))
 	level = Catalog.level_for(reputation)
-	orders = data.get("orders", [])
-	deliveries = data.get("deliveries", [])
+	orders = data.get("orders", []).map(func(id: String) -> String: return Catalog.fix_id(id))
+	deliveries = data.get("deliveries", []).map(func(id: String) -> String: return Catalog.fix_id(id))
 	stock = data.get("stock", []).map(func(id: String) -> String: return Catalog.fix_id(id))
 	staff = data.get("staff", [])
 	staff_pending = data.get("staff_pending", [])
@@ -365,8 +370,16 @@ func load_game() -> bool:
 	tutorial_step = int(data.get("tutorial", 99))
 	ever_opened = bool(data.get("ever_opened", true))
 	last_night = data.get("last_night", {})
-	if data.has("kegs"):
-		kegs = data.kegs
+	if data.has("taps"):
+		taps = data.taps
+	elif data.has("kegs"):
+		# Older saves: one drink per tap (blonde on the yellow, ambrée on the red, limonade on
+		# the blue), now parodies of real beers.
+		taps = [_no_keg(), _no_keg(), _no_keg()]
+		for old in data.kegs:
+			var i: int = {"ambree": 0, "limonade": 1, "blonde": 2}.get(old, -1)
+			if i >= 0 and float(data.kegs[old]) >= 0.0:
+				taps[i] = {"drink": Catalog.DRINK_RENAMED.get(old, old), "left": float(data.kegs[old])}
 	# Glasses lying around are not saved: everything is clean again in the morning.
 	glasses_total = int(data.get("glasses", glasses_total))
 	glasses_clean = glasses_total

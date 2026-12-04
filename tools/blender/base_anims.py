@@ -112,5 +112,5 @@ for o in bpy.data.objects:
     o.select_set(o.type in ("MESH", "ARMATURE") and not o.hide_render)
 bpy.ops.export_scene.gltf(filepath=OUT, export_format="GLB", use_selection=True,
                           export_animations=True, export_nla_strips=True, export_skins=True,
-                          export_morph=False, export_force_sampling=True, export_yup=True)
+                          export_morph=True, export_force_sampling=True, export_yup=True)
 print("DONE", OUT)

@@ -22,14 +22,8 @@ func _build() -> void:
 		var k := Props.blend("bar/fut")
 		k.scale = Vector3.ONE * 1.3
 		add_child(k)
-		# Its coloured band tells the drink: no floating name.
-		for mi: MeshInstance3D in k.find_children("*", "MeshInstance3D", true, false):
-			for si in mi.mesh.get_surface_count():
-				var src := mi.mesh.surface_get_material(si)
-				if src and src.resource_name == "bande" and Catalog.DRINKS.has(str(it.drink)):
-					var bm := StandardMaterial3D.new()
-					bm.albedo_color = Catalog.DRINKS[it.drink].color
-					mi.set_surface_override_material(si, bm)
+		# Its band wears the beer's label: no floating name.
+		Bar.label_keg(k, str(it.drink))
 		add_to_group("holdable")
 		add_to_group("parcel")
 		return

@@ -297,3 +297,30 @@ func _kick(rb: RigidBody3D, impulse: Vector3, at: Vector3) -> void:
 	rb.linear_velocity += impulse / rb.mass
 	if at.length() > 0.01:
 		rb.angular_velocity += at.cross(impulse) / (rb.mass * at.length_squared()) * SPIN_SHARE
+
+
+# --- what the game asks of a rag doll (it asked the old Ragdoll the same) ----------------
+
+## Where he lies: the middle of his pelvis.
+func center() -> Vector3:
+	var h: RigidBody3D = bodies.get("Hips")
+	return h.global_position if h else global_position
+
+
+## Still: nothing of him moving any more.
+func is_resting() -> bool:
+	for k in bodies:
+		if (bodies[k] as RigidBody3D).linear_velocity.length() > 0.25:
+			return false
+	return true
+
+
+## A shove for the whole body (m/s): thrown out of the door.
+func push(v: Vector3) -> void:
+	for k in bodies:
+		var rb: RigidBody3D = bodies[k]
+		rb.sleeping = false
+		rb.linear_velocity += v
+		rb.linear_damp = 0.2
+		rb.angular_damp = 2.0
+	_t = 0.0

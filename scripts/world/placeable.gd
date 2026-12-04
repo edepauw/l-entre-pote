@@ -121,14 +121,15 @@ func is_full() -> bool:
 
 
 ## A client finished a round. Returns "ok", "plein" or "cassé".
-func use_done(rough := 1.0) -> String:
+## One use paid into the till: data.earn, or `earn` when given (a beer's price).
+func use_done(rough := 1.0, earn := -1) -> String:
 	if broken:
 		return "cassé"
 	var res := "ok"
 	if is_full():
 		res = "plein"
 	else:
-		cash = mini(cash + int(data.earn), int(data.cap))
+		cash = mini(cash + (int(data.earn) if earn < 0 else earn), int(data.cap))
 	add_wear(float(data.get("wear", 2.0)) * randf_range(0.6, 1.4) * rough)
 	if id == "poing":
 		_punch = 1.0

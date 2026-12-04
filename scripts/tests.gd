@@ -107,13 +107,13 @@ static func _serve_pint(w: World, n: Npc) -> void:
 	await wait(0.5)
 	check(pl.carry.is_empty(), "un seul appui : le verre est donné")
 	check(n.state == "boire" and n._glass != null, "le client a son verre en main (%s)" % n.state)
-	await wait(3.0)
-	check(n.global_position.distance_to(pc2) > 1.0, "il part boire ailleurs (%.1f m)" % n.global_position.distance_to(pc2))
+	await wait(4.5)
+	check(n.global_position.distance_to(pc2) > 1.0, "il part boire ailleurs (%.1f m · %s, vers %s, arrivé %s, occupé %s, équilibre %s)" % [
+		n.global_position.distance_to(pc2), n.state, n._dest, n.arrived(), n.avatar.busy(), n.avatar.balance.active])
 	eyes(w, n.global_position + Vector3(1.4, 0.1, 1.4), n.global_position + Vector3(0, 1.2, 0))
 	await wait(0.5)
 	await shot("client_verre")
 	n.timer = 0.0
-	n._sips = 0.0
 	var dirty := []
 	for k in 16:
 		await wait(0.5)
@@ -164,7 +164,7 @@ static func _new_game(small := false, empty := false) -> World:
 		Game.zones_cleared = ["z_arriere", "z_ouest", "z_atelier"]
 	if not empty:
 		# Most tests start from a bar already set up: counter, shelf, two kegs, glasses.
-		Game.kegs = {"blonde": 30.0, "ambree": -1.0, "limonade": 30.0}
+		Game.taps = [{"drink": "", "left": -1.0}, {"drink": "schwep", "left": 30.0}, {"drink": "kro", "left": 30.0}]
 		Game.glasses_clean = 10
 		Game.glasses_total = 10
 		Game.ever_opened = true
@@ -226,8 +226,8 @@ static func _futs() -> void:
 	for t in w.get_tree().get_nodes_in_group("bar_point"):
 		if t.bar == bar:
 			pts["%s%d" % [t.kind, t.index]] = t
-	var bi: int = Catalog.DRINKS.blonde.tap
-	Game.kegs.blonde = 0.0
+	var bi := Bar.tap_of("kro")
+	Game.taps[bi].left = 0.0
 	bar.refresh()
 	var tap: BarPoint = pts["tap%d" % bi]
 	eyes(w, Vector3(tap.global_position.x, 0.1, tap.global_position.z - 0.75), tap.global_position)
@@ -243,7 +243,7 @@ static func _futs() -> void:
 	Input.action_press("interact")
 	await wait(1.3)
 	Input.action_release("interact")
-	check(pl.carry_kind() == "fut" and not pl.carry.full and Game.kegs.blonde < 0.0, "fût vide sur l'épaule")
+	check(pl.carry_kind() == "fut" and not pl.carry.full and Bar.tap_left(bi) < 0.0, "fût vide sur l'épaule")
 	await wait(0.2)
 	await shot("futs_porte")
 	w.place_item("poubelle", Vector3(-6.0, 0, 1.6), 0.0, 0)
@@ -259,12 +259,12 @@ static func _futs() -> void:
 	await wait(1.1)
 	Input.action_release("interact")
 	check(pl.carry.is_empty(), "fût jeté")
-	Game.deliveries.append("fut_blonde")
+	Game.deliveries.append("fut_kro")
 	w._spawn_day_things()
 	await wait(0.3)
 	var pc: Parcel = null
 	for c in w.parcel_root.get_children():
-		if c is Parcel and c.item_id == "fut_blonde":
+		if c is Parcel and c.item_id == "fut_kro":
 			pc = c
 	eyes(w, pc.global_position + Vector3(0, 0.1, -1.5), pc.global_position + Vector3(0, 0.5, 0))
 	await wait(0.3)
@@ -274,14 +274,14 @@ static func _futs() -> void:
 	await wait(1.1)
 	Input.action_release("interact")
 	await wait(0.4)
-	check(pl.carry_kind() == "fut" and pl.carry.full and pl.carry.drink == "blonde", "fût neuf sur l'épaule")
+	check(pl.carry_kind() == "fut" and pl.carry.full and pl.carry.drink == "kro", "fût neuf sur l'épaule")
 	eyes(w, Vector3(slot.global_position.x, 0.1, slot.global_position.z - 0.8), slot.global_position)
 	await wait(0.3)
 	check(pl.focus == slot and pl.focus_action.get("job", "") == "keg_in", "brancher le fût (%s)" % pl.focus_action.get("text", "rien"))
 	Input.action_press("interact")
 	await wait(1.7)
 	Input.action_release("interact")
-	check(pl.carry.is_empty() and absf(Game.kegs.blonde - Bar.KEG_SERVINGS) < 0.01, "fût branché, la blonde coule à nouveau")
+	check(pl.carry.is_empty() and absf(Bar.tap_left(bi) - Bar.KEG_SERVINGS) < 0.01, "fût branché, la blonde coule à nouveau")
 
 
 ## The room has walls; a zone is bought on the phone, cleared overnight, its wall gone.
@@ -425,7 +425,7 @@ static func _apps() -> void:
 	Game.complain("sale")
 	w.next_day()
 	Game.add_reputation(30)
-	ph._order("fut_ambree")
+	ph._order("fut_leche")
 	ph._order("billard")
 	Game.notify("Jean-Mi (habitué)", "Psst, il reste à peine 5 demis de blonde. Pense à commander chez Boissons.")
 	eyes(w, Vector3(-9, 0.1, 9.5), Vector3(-14, 1.6, -2))
@@ -813,7 +813,7 @@ static func _vue() -> void:
 static func _start() -> void:
 	var w := await _new_game(false, true)
 	var pl: Player = w.player
-	var need := int(round(float(Catalog.ITEMS.comptoir.price) * Catalog.NEW_MARKUP / 5.0)) * 5 + int(Catalog.ITEMS.fut_blonde.price)
+	var need := int(round(float(Catalog.ITEMS.comptoir.price) * Catalog.NEW_MARKUP / 5.0)) * 5 + int(Catalog.ITEMS.fut_kro.price)
 	check(w.attractions().is_empty() and w.get_tree().get_nodes_in_group("parcel").is_empty(), "le local est vide au départ")
 	check(Game.money == need, "juste de quoi payer un comptoir et un fût (%s)" % Game.fmt(Game.money))
 	eyes(w, Vector3(-6.5, 0.1, 11.2), _bar(Vector3(1, 1.0, 0)))
@@ -821,7 +821,7 @@ static func _start() -> void:
 	await shot("start")
 	var ph: Phone = _main.hud.phone
 	ph._buy_new("comptoir")
-	ph._order("fut_blonde")
+	ph._order("fut_kro")
 	await wait(0.3)
 	var parcels := w.get_tree().get_nodes_in_group("parcel")
 	check(parcels.size() == 2 and Game.orders.is_empty(), "premier jour : livré tout de suite devant la porte (%d colis)" % parcels.size())
@@ -857,13 +857,13 @@ static func _start() -> void:
 	var bar := Bar.of(w)
 	var slot: BarPoint = null
 	for t in w.get_tree().get_nodes_in_group("bar_point"):
-		if t.kind == "keg" and t.bar == bar and Bar.drink_of(t.index) == "blonde":
+		if t.kind == "keg" and t.bar == bar and Bar.drink_of(t.index) == "":
 			slot = t
 	eyes(w, Vector3(slot.global_position.x, 0.1, slot.global_position.z - 0.8), slot.global_position)
 	await wait(0.3)
 	check(pl.focus == slot and pl.focus_action.get("job", "") == "keg_in", "le patron vise l'emplacement du fût (%s)" % pl.focus_action.get("text", "rien"))
 	await tap_e()
-	check(bar.available("blonde") and pl.carry.is_empty(), "fût de blonde branché d'un appui")
+	check(bar.available("kro") and pl.carry.is_empty(), "fût de blonde branché d'un appui")
 	# There is room to stand behind the counter, between the zinc and the bottle shelves.
 	var behind := _bar(Vector3(0, 0.1, -1.05))
 	eyes(w, behind, _bar(Vector3(0, 1.0, 2.0)))
@@ -977,7 +977,7 @@ static func _besoins() -> void:
 	check(m.score(Catalog.item("toilettes")) > m.score(Catalog.item("billard")), "envie pressante : les toilettes passent avant le billard")
 	m.needs.vessie = 5.0
 	check(m.score(Catalog.item("toilettes")) < 0.01, "sans envie, personne ne va aux toilettes")
-	m.drank("blonde")
+	m.drank("kro")
 	check(m.value("vessie") >= 35.0 and m.value("soif") < 1.0, "une blonde désaltère et remplit la vessie")
 	m.needs.faim = 90.0
 	m.used(Catalog.item("distrib_snack"))
@@ -1072,7 +1072,11 @@ static func _ragdoll() -> void:
 	var c := n.ragdoll.center()
 	check(c.y < 1.0 and c.y > -0.3, "étalé par terre (y=%.2f)" % c.y)
 	var skel := n.avatar.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
-	var head := skel.global_transform * skel.get_bone_global_pose(skel.find_bone("head"))
+	var hb := -1
+	for i in skel.get_bone_count():
+		if skel.get_bone_name(i).ends_with("Head"):
+			hb = i
+	var head := skel.global_transform * skel.get_bone_global_pose(hb)
 	check(head.origin.y < 1.2, "la tête est tombée (y=%.2f)" % head.origin.y)
 	await shot("ragdoll")
 	eyes(w, Vector3(-1, 0.1, 6) + Vector3(0, 0, 1.0) + (n.ragdoll.center() - Vector3(-1, 0, 6)) * Vector3(1, 0, 1), n.ragdoll.center())
@@ -1240,8 +1244,8 @@ static func _phone() -> void:
 	check(ph.ui.app == "brass", "clic sur l'icône Boissons (%s, écran %s)" % [ph.ui.app, at.snapped(Vector2.ONE)])
 	await shot("phone_brass")
 	var before := Game.money
-	ph._order("fut_ambree")
-	check(Game.orders.has("fut_ambree") and Game.money < before, "fût d'ambrée commandé")
+	ph._order("fut_leche")
+	check(Game.orders.has("fut_leche") and Game.money < before, "fût d'ambrée commandé")
 	check(Game.messages.size() > 0 and Game.messages[0].from == "Boissons", "SMS de confirmation du grossiste")
 	for app in ["shop", "sms", "bank", "jobs", "avis"]:
 		ph.open_app(app)

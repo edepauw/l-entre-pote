@@ -16,10 +16,62 @@ var _liq_mat: StandardMaterial3D
 var _foam_mat: StandardMaterial3D
 var _stream: MeshInstance3D
 var _body_mat: StandardMaterial3D
+var _logo: Node3D
+var _overlay := false
+
+static var _strips := {}        # "r/size" -> ArrayMesh
+static var _overlay_logos := {}  # drink id -> material drawn over everything (the boss's hand)
+
+
+## The beer's label on a glass: a strip curved round it at radius r, `size` high, its middle
+## at height y, on the front and the back. Returns the holder (hide it to hide the label).
+static func logo_strip(parent: Node3D, r: float, y: float, size: float, d: String, overlay := false) -> Node3D:
+	var key := "%.4f/%.4f" % [r, size]
+	if not _strips.has(key):
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var arc := size / r              # the strip as wide (along the glass) as it is high
+		var n := 12
+		for k in n:
+			var a0 := -arc * 0.5 + arc * k / n
+			var a1 := -arc * 0.5 + arc * (k + 1) / n
+			var p00 := Vector3(sin(a0) * r, size * 0.5, cos(a0) * r)
+			var p10 := Vector3(sin(a1) * r, size * 0.5, cos(a1) * r)
+			var p01 := Vector3(sin(a0) * r, -size * 0.5, cos(a0) * r)
+			var p11 := Vector3(sin(a1) * r, -size * 0.5, cos(a1) * r)
+			var u0 := float(k) / n
+			var u1 := float(k + 1) / n
+			for v in [[p00, u0, 0.0], [p10, u1, 0.0], [p11, u1, 1.0], [p00, u0, 0.0], [p11, u1, 1.0], [p01, u0, 1.0]]:
+				var pos: Vector3 = v[0]
+				st.set_normal(Vector3(pos.x, 0.0, pos.z).normalized())
+				st.set_uv(Vector2(v[1], v[2]))
+				st.add_vertex(pos)
+		_strips[key] = st.commit()
+	var holder := Node3D.new()
+	holder.position.y = y
+	var mat: Material = Bar.logo_material(d)
+	if overlay:
+		if not _overlay_logos.has(d):
+			var m := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+			m.no_depth_test = true
+			m.render_priority = 6
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			_overlay_logos[d] = m
+		mat = _overlay_logos[d]
+	for side in [0.0, PI]:
+		var mi := MeshInstance3D.new()
+		mi.mesh = _strips[key]
+		mi.material_override = mat
+		mi.rotation.y = side
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		holder.add_child(mi)
+	parent.add_child(holder)
+	return holder
 
 
 static func make(overlay: bool, line := false) -> Glass:
 	var g := Glass.new()
+	g._overlay = overlay
 	g._build(overlay, line)
 	return g
 
@@ -82,9 +134,15 @@ func _build(overlay: bool, with_line := false) -> void:
 
 
 func set_drink(id: String) -> void:
+	if id != drink and _logo:
+		_logo.queue_free()
+		_logo = null
 	drink = id
 	if id == "":
 		return
+	# The beer's label comes with the beer (a clean glass has none).
+	if _logo == null and Catalog.DRINKS.has(id):
+		_logo = logo_strip(self, lerpf(R_BOT, R_TOP, 0.55) + 0.0015, H * 0.55, H * 0.42, id, _overlay)
 	var d: Dictionary = Catalog.DRINKS[id]
 	var c: Color = d.color
 	_liq_mat.albedo_color = Color(c.r, c.g, c.b, 0.6 if not d.foam else 0.95)

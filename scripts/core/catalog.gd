@@ -107,9 +107,18 @@ const ITEMS := {
 	},
 	# --- Déco : rend les clients heureux autour ---
 	"etagere": {"name": "Étagère à bouteilles", "desc": "Des bouteilles devant un grand miroir, derrière le comptoir.", "kind": "deco", "price": 400, "level": 0, "model": "proc:etagere", "size": Vector2(2.4, 0.45), "ambiance": 1.5},
-	"fut_blonde": {"name": "Fût de blonde", "desc": "30 demis de blonde. À brancher sous le comptoir.", "kind": "boisson", "price": 45, "level": 0, "drink": "blonde"},
-	"fut_ambree": {"name": "Fût d'ambrée", "desc": "30 demis d'ambrée. À brancher sous le comptoir.", "kind": "boisson", "price": 55, "level": 0, "drink": "ambree"},
-	"fut_limonade": {"name": "Fût de limonade", "desc": "30 verres de limonade. À brancher sous le comptoir.", "kind": "boisson", "price": 25, "level": 0, "drink": "limonade"},
+	"fut_kro": {"name": "Fût de Kronenbourre", "desc": "30 demis de Kronenbourre. La blonde de base : tout le monde en prend, marge correcte. À brancher sous le comptoir.", "kind": "boisson", "price": 45, "level": 0, "drink": "kro"},
+	"fut_carl": {"name": "Fût de Carlsberk", "desc": "30 demis de Carlsberk. Premier prix : grosse marge, mais les clients ne s'en vantent pas. À brancher sous le comptoir.", "kind": "boisson", "price": 32, "level": 0, "drink": "carl"},
+	"fut_hein": {"name": "Fût de Heinekon", "desc": "30 demis de Heinekon. La valeur sûre des jeunes, donne un peu envie de danser. À brancher sous le comptoir.", "kind": "boisson", "price": 55, "level": 1, "drink": "hein"},
+	"fut_seize": {"name": "Fût de 1669", "desc": "30 demis de 1669. La « premium » : les habitués l'adorent. À brancher sous le comptoir.", "kind": "boisson", "price": 60, "level": 1, "drink": "seize"},
+	"fut_stella": {"name": "Fût de Stella Partouze", "desc": "30 demis de Stella Partouze. Fait causer : les groupes se forment, pourboires en hausse. À brancher sous le comptoir.", "kind": "boisson", "price": 68, "level": 2, "drink": "stella"},
+	"fut_corn": {"name": "Fût de Cornard Extra", "desc": "30 demis de Cornard Extra. Légère : on en boit plus, et on court aux toilettes. À brancher sous le comptoir.", "kind": "boisson", "price": 62, "level": 2, "drink": "corn"},
+	"fut_bit": {"name": "Fût de Bitweiser", "desc": "30 demis de Bitweiser. La bière des joueurs. À brancher sous le comptoir.", "kind": "boisson", "price": 50, "level": 2, "drink": "bit"},
+	"fut_desp": {"name": "Fût de Désespérados", "desc": "30 demis de Désespérados. Remplit la piste… et les bagarres. À brancher sous le comptoir.", "kind": "boisson", "price": 75, "level": 3, "drink": "desp"},
+	"fut_leche": {"name": "Fût de Lèche Blonde", "desc": "30 demis de Lèche Blonde. Bière d'abbaye : on reste longtemps et on monte vite. À brancher sous le comptoir.", "kind": "boisson", "price": 85, "level": 4, "drink": "leche"},
+	"fut_guin": {"name": "Fût de Guignasse", "desc": "30 demis de Guignasse. Noire, lente à tirer : pourboire double si elle est parfaite. À brancher sous le comptoir.", "kind": "boisson", "price": 90, "level": 5, "drink": "guin"},
+	"fut_ducul": {"name": "Fût de Ducul", "desc": "30 demis de Ducul. La tueuse : marge maximale, ivre mort en 4 verres. À brancher sous le comptoir.", "kind": "boisson", "price": 110, "level": 6, "drink": "ducul"},
+	"fut_schwep": {"name": "Fût de Schwepètes", "desc": "30 verres de Schwepètes. Le soft : les capitaines de soirée, et ça dessoûle un peu. À brancher sous le comptoir.", "kind": "boisson", "price": 25, "level": 0, "drink": "schwep"},
 	"verres": {"name": "Carton de 6 verres", "desc": "Six verres à bière neufs.", "kind": "boisson", "price": 18, "level": 0, "glasses": 6},
 	"mange_debout": {"name": "Mange-debout", "desc": "Table haute pour deux, on y pose son verre.", "kind": "deco", "price": 90, "level": 0, "model": "deco/mange_debout", "scale": 1.0, "size": Vector2(0.8, 0.8), "ambiance": 0.4, "standing": 2},
 	"cartons": {"name": "Pile de cartons", "desc": "Laissée par l'ancien proprio. Moche.", "kind": "deco", "price": 0, "level": 99, "model": "deco/cartons", "scale": 1.0, "size": Vector2(1.9, 1.3), "ambiance": -2.0, "junk": true},
@@ -219,7 +228,7 @@ const NEEDS := {
 	"faim": {"name": "Faim", "rate": 0.22, "start": Vector2(0, 45), "warn": 65.0, "crit": 92.0, "day": 4, "icon": "🍔"},
 }
 ## What a drink does to the needs.
-const DRINK_NEEDS := {"blonde": {"soif": -70.0, "vessie": 30.0}, "ambree": {"soif": -70.0, "vessie": 30.0}, "limonade": {"soif": -75.0, "vessie": 15.0}}
+## (Was DRINK_NEEDS: each drink now says what it does to soif and vessie, see DRINKS.)
 ## Thoughts when a need gets pressing ("warn") and when there is nothing for it ("none").
 const THOUGHTS := {
 	"soif": {"warn": ["J'ai le gosier sec…", "Une petite mousse, ce serait pas de refus.", "Soif !"],
@@ -280,16 +289,52 @@ const WELCOME := [
 
 const TROUBLE_NAMES := ["Rayan", "Alex", "Rocky", "Bob", "Jean-Michel", "Kévin", "Teddy", "Gaston"]
 
-## What clients ask for at the bar, poured at the tap tower of the zinc.
-## tap: index of the tap on the counter (0 red, 1 blue, 2 yellow handle).
+## What clients ask for at the bar: parodies of the world's best-known beers (and one soft).
+## Any keg goes on any of the three taps (Game.taps). marque: the brand; name: as asked for;
+## prix: a demi, paid into the counter's till; cout: the keg of 30, at the wholesaler; force:
+## how much one glass goes to the head (PoteBody.drunk, 1 = out cold); level: the bar's level
+## to order it; tirage: how fast it pours; soif / vessie: what a glass does to those needs;
+## logo: its label (tools/logos/bieres.py).
 const DRINKS := {
-	"blonde": {"name": "une blonde", "tap": 2, "alcool": true, "color": Color(1.0, 0.72, 0.12), "foam": true,
-		"asks": ["Une blonde !", "Un demi de blonde, patron !", "Une pression bien fraîche !", "Une blonde, s'te plaît !"]},
-	"ambree": {"name": "une ambrée", "tap": 0, "alcool": true, "color": Color(0.75, 0.3, 0.08), "foam": true,
-		"asks": ["Une ambrée !", "Un demi d'ambrée !", "Une ambrée, et pas trop de mousse !"]},
-	"limonade": {"name": "une limonade", "tap": 1, "alcool": false, "color": Color(0.75, 0.92, 1.0), "foam": false,
-		"asks": ["Une limonade !", "Une limo, s'il vous plaît !", "Un truc sans alcool… une limonade ?"]},
+	"kro": {"marque": "Kronenbourre", "name": "une Kronenbourre", "prix": 3, "cout": 45, "force": 0.11, "level": 0, "tirage": 1.0, "alcool": true,
+		"color": Color(0.98, 0.76, 0.2), "foam": true, "soif": -70, "vessie": 30, "logo": "res://models/bar/bieres/kro_logo.png",
+		"asks": ["Une Kro !", "Une Kronenbourre, patron !", "Un demi de Kro bien frais !"]},
+	"carl": {"marque": "Carlsberk", "name": "une Carlsberk", "prix": 2, "cout": 32, "force": 0.09, "level": 0, "tirage": 1.0, "alcool": true,
+		"color": Color(0.95, 0.8, 0.35), "foam": true, "soif": -70, "vessie": 30, "logo": "res://models/bar/bieres/carl_logo.png",
+		"asks": ["Une Carlsberk… la moins chère.", "Un demi de Carlsberk, je suis fauché.", "Une Carlsberk, c'est probablement la pire mais bon."]},
+	"hein": {"marque": "Heinekon", "name": "une Heinekon", "prix": 4, "cout": 55, "force": 0.12, "level": 1, "tirage": 1.0, "alcool": true,
+		"color": Color(0.98, 0.78, 0.22), "foam": true, "soif": -70, "vessie": 30, "logo": "res://models/bar/bieres/hein_logo.png",
+		"asks": ["Une Heinekon !", "Une Heine', s'te plaît !", "Une Heinekon bien fraîche !"]},
+	"seize": {"marque": "1669", "name": "une 1669", "prix": 4, "cout": 60, "force": 0.12, "level": 1, "tirage": 1.0, "alcool": true,
+		"color": Color(0.97, 0.74, 0.18), "foam": true, "soif": -70, "vessie": 30, "logo": "res://models/bar/bieres/seize_logo.png",
+		"asks": ["Une 1669 !", "Une Seize-Soixante-Neuf, patron.", "Une 1669, c'est la classe."]},
+	"stella": {"marque": "Stella Partouze", "name": "une Stella", "prix": 5, "cout": 68, "force": 0.13, "level": 2, "tirage": 1.0, "alcool": true,
+		"color": Color(0.98, 0.8, 0.25), "foam": true, "soif": -70, "vessie": 30, "logo": "res://models/bar/bieres/stella_logo.png",
+		"asks": ["Une Stella Partouze !", "Une Stella, et pas de commentaire.", "Une Partouze ! Euh… une Stella."]},
+	"corn": {"marque": "Cornard Extra", "name": "une Cornard", "prix": 5, "cout": 62, "force": 0.1, "level": 2, "tirage": 1.0, "alcool": true,
+		"color": Color(1.0, 0.9, 0.5), "foam": false, "soif": -70, "vessie": 40, "logo": "res://models/bar/bieres/corn_logo.png",
+		"asks": ["Une Cornard avec du citron !", "Une Cornard Extra !", "Une Cornard, c'est l'été !"]},
+	"bit": {"marque": "Bitweiser", "name": "une Bitweiser", "prix": 4, "cout": 50, "force": 0.11, "level": 2, "tirage": 1.0, "alcool": true,
+		"color": Color(0.98, 0.82, 0.3), "foam": true, "soif": -70, "vessie": 30, "logo": "res://models/bar/bieres/bit_logo.png",
+		"asks": ["Une Bitweiser !", "Une Bit', patron !", "Une Bitweiser, le roi des bières… paraît-il."]},
+	"desp": {"marque": "Désespérados", "name": "une Désespérados", "prix": 5, "cout": 75, "force": 0.15, "level": 3, "tirage": 1.0, "alcool": true,
+		"color": Color(0.95, 0.72, 0.2), "foam": true, "soif": -70, "vessie": 30, "logo": "res://models/bar/bieres/desp_logo.png",
+		"asks": ["Une Désespérados !", "Une Désesp', j'ai le cafard.", "Une Désespérados, goût téquila !"]},
+	"leche": {"marque": "Lèche Blonde", "name": "une Lèche", "prix": 6, "cout": 85, "force": 0.17, "level": 4, "tirage": 1.0, "alcool": true,
+		"color": Color(0.85, 0.45, 0.1), "foam": true, "soif": -70, "vessie": 30, "logo": "res://models/bar/bieres/leche_logo.png",
+		"asks": ["Une Lèche !", "Une Lèche Blonde, patron.", "Une Lèche bien servie !"]},
+	"guin": {"marque": "Guignasse", "name": "une Guignasse", "prix": 6, "cout": 90, "force": 0.13, "level": 5, "tirage": 0.6, "alcool": true,
+		"color": Color(0.1, 0.06, 0.04), "foam": true, "soif": -70, "vessie": 30, "logo": "res://models/bar/bieres/guin_logo.png",
+		"asks": ["Une Guignasse !", "Une Guignasse, et prends ton temps !", "Une Guinn'… Guignasse !"]},
+	"ducul": {"marque": "Ducul", "name": "une Ducul", "prix": 7, "cout": 110, "force": 0.24, "level": 6, "tirage": 1.0, "alcool": true,
+		"color": Color(0.98, 0.84, 0.35), "foam": true, "soif": -70, "vessie": 30, "logo": "res://models/bar/bieres/ducul_logo.png",
+		"asks": ["Une Ducul !", "Une Ducul, la plus forte !", "Donne-moi une Ducul, je veux oublier."]},
+	"schwep": {"marque": "Schwepètes", "name": "une Schwepètes", "prix": 3, "cout": 25, "force": 0.0, "level": 0, "tirage": 1.0, "alcool": false,
+		"color": Color(0.85, 0.95, 1.0), "foam": false, "soif": -75, "vessie": 15, "logo": "res://models/bar/bieres/schwep_logo.png",
+		"asks": ["Une Schwepètes !", "Un soft, une Schwepètes.", "Je conduis : une Schwepètes."]},
 }
+## Drink ids of older saves.
+const DRINK_RENAMED := {"blonde": "kro", "ambree": "leche", "limonade": "schwep"}
 
 ## Fill of the glass, from 0 (empty) to 1 (brim). The white line is at LINE.
 const LINE := 0.9
@@ -355,7 +400,7 @@ const ZONES := [
 
 
 ## Ids from older saves, before the bar stopped being a tabac.
-const RENAMED := {"vitrine": "etagere", "grattage": "jukebox"}
+const RENAMED := {"vitrine": "etagere", "grattage": "jukebox", "fut_blonde": "fut_kro", "fut_ambree": "fut_leche", "fut_limonade": "fut_schwep"}
 
 
 static func fix_id(id: String) -> String:

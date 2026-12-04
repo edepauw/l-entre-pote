@@ -17,6 +17,8 @@ var _need := ""
 var _glass: Node3D
 var _liquid: MeshInstance3D
 var _foam: MeshInstance3D
+var _logo: Node3D
+var _logo_drink := ""
 
 
 func _init() -> void:
@@ -118,11 +120,19 @@ func _process(delta: float) -> void:
 
 
 ## Shows the drink he is waiting for (its colour, foam for beers) over a patience gauge.
-func show_order(col: Color, foam: bool, patience: float) -> void:
+func show_order(col: Color, foam: bool, patience: float, drink := "") -> void:
 	_need = "commande"
 	visible = true
 	_icon.visible = false
 	_glass.visible = true
+	# With a dozen beers the colour is not enough: the glass wears the label he wants.
+	if drink != _logo_drink:
+		if _logo:
+			_logo.queue_free()
+			_logo = null
+		_logo_drink = drink
+		if Catalog.DRINKS.has(drink):
+			_logo = Glass.logo_strip(_glass, 0.071, 0.1, 0.12, drink, true)
 	_liquid.material_override = _overlay_mat(col)
 	_foam.visible = foam
 	_set_fill(patience)

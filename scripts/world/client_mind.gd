@@ -130,9 +130,10 @@ func used(item: Dictionary) -> void:
 
 
 func drank(drink: String) -> void:
-	var fx: Dictionary = Catalog.DRINK_NEEDS.get(drink, {})
-	for n in fx:
-		change(n, fx[n])
+	var d: Dictionary = Catalog.DRINKS.get(drink, {})
+	for n in ["soif", "vessie"]:
+		if d.has(n):
+			change(n, float(d[n]))
 
 
 ## One line for the boss: mood and the needs worth mentioning.

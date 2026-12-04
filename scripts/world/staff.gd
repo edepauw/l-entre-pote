@@ -17,7 +17,7 @@ func setup_staff(w: World, staff_id: String) -> void:
 	setup(w, s.model, "%s · %s" % [s.name, s.job])
 	role = staff_id
 	mind = null
-	speed = 3.0 if staff_id != "securite" else 3.6
+	speed = 2.0 if staff_id != "securite" else 2.4
 	remove_from_group("holdable")
 	add_to_group("staff")
 	state = "idle"

@@ -362,10 +362,11 @@ func _home() -> void:
 
 func _draw_kegs_widget(c: Control) -> void:
 	var y := 4.0
-	for d in Catalog.DRINKS:
-		var left := float(Game.kegs.get(d, -1.0))
-		var col: Color = Catalog.DRINKS[d].color
-		c.draw_string(font(), Vector2(0, y + 16), str(Catalog.DRINKS[d].name).trim_prefix("une ").capitalize(), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 1, 0.85))
+	for i in Game.taps.size():
+		var d := Bar.drink_of(i)
+		var left := Bar.tap_left(i)
+		var col: Color = Catalog.DRINKS[d].color if d != "" else Color(0.5, 0.5, 0.5)
+		c.draw_string(font(), Vector2(0, y + 16), Catalog.DRINKS[d].marque if d != "" else "Robinet %d" % (i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 1, 0.85))
 		var r := Rect2(100, y + 4, c.size.x - 190, 12)
 		c.draw_style_box(flat(Color(1, 1, 1, 0.15), 6, 0), r)
 		if left > 0.0:
@@ -634,8 +635,12 @@ func _shop_sell(v: VBoxContainer) -> void:
 
 func _brass() -> void:
 	var v := _frame("Boissons", Color(0.25, 0.14, 0.06), Color(1.0, 0.8, 0.2), "Fûts et verres, livrés devant la porte")
-	v.add_child(lbl("Commande avant 2 h, livré demain à 16 h devant ta porte. Fûts de 30 demis.", 17, Color(0.35, 0.3, 0.25), false, true))
-	for id in ["fut_blonde", "fut_ambree", "fut_limonade", "verres"]:
+	v.add_child(lbl("Commande avant 2 h, livré demain à 16 h devant ta porte. Fûts de 30 demis : n'importe lequel va sur n'importe quel robinet.", 17, Color(0.35, 0.3, 0.25), false, true))
+	var ids := ["verres"]
+	for k in Catalog.ITEMS:
+		if str(k).begins_with("fut_") and int(Catalog.ITEMS[k].get("level", 0)) <= Game.level:
+			ids.append(k)
+	for id in ids:
 		var it: Dictionary = Catalog.ITEMS[id]
 		var card := _card(v)
 		var h := _row(card)
@@ -646,8 +651,12 @@ func _brass() -> void:
 			c.draw_style_box(flat(Color(0.96, 0.93, 0.86), 14, 0), r)
 			if is_keg:
 				c.draw_style_box(flat(Color(0.78, 0.8, 0.84), 10, 0), Rect2(20, 14, 56, 68))
-				c.draw_rect(Rect2(20, 40, 56, 14), col)
 				c.draw_rect(Rect2(38, 6, 20, 10), Color(0.15, 0.15, 0.15))
+				var logo := load(Catalog.DRINKS[it.drink].logo) as Texture2D
+				if logo:
+					c.draw_texture_rect(logo, Rect2(14, 20, 68, 68), false)
+				else:
+					c.draw_rect(Rect2(20, 40, 56, 14), col)
 			else:
 				for k in 3:
 					c.draw_style_box(flat(Color(0.85, 0.93, 1.0), 6, 0), Rect2(14 + k * 24, 26, 20, 46))
@@ -661,8 +670,15 @@ func _brass() -> void:
 		info.add_child(lbl(Game.fmt(it.price), 21, Color(0.75, 0.45, 0.05), true))
 		var state := ""
 		if is_keg:
-			var left := float(Game.kegs.get(it.drink, -1.0))
-			state = "Sous le zinc : " + ("aucun fût" if left < 0.0 else ("fût vide !" if left < 0.5 else "%d demis" % int(left)))
+			var dd: Dictionary = Catalog.DRINKS[it.drink]
+			var left := -1.0
+			for t in Game.taps.size():
+				if Bar.drink_of(t) == it.drink:
+					left = maxf(left, Bar.tap_left(t))
+			var cost := float(it.price) / Bar.KEG_SERVINGS
+			var deg := "sans alcool" if float(dd.force) <= 0.0 else "%.1f°" % (float(dd.force) * 35.0)
+			state = "%s le demi · coûte %.2f € · %s" % [Game.fmt(int(dd.prix)), cost, deg]
+			state += " · branché : " + ("non" if left < 0.0 else ("fût vide !" if left < 0.5 else "%d demis" % int(left)))
 		else:
 			state = "Verres : %d propres sur %d" % [Game.glasses_clean, Game.glasses_total]
 		info.add_child(lbl(state, 17, Color(0.4, 0.35, 0.3)))
