@@ -168,6 +168,8 @@ static func _shadowed(n: Node3D) -> void:
 static func _comptoir(n: Node3D) -> void:
 	var model := blend("bar/comptoir")
 	n.add_child(model)
+	# The chrome beer tower in place of the counter's own column and taps.
+	Tireuse.fit(model)
 	var reg := kenney("deco/caisse", 1.0)
 	reg.position = Vector3(1.15, 1.05, -0.1)
 	reg.rotation.y = PI
