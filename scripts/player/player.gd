@@ -374,9 +374,15 @@ func _update_carry_view(delta: float) -> void:
 	var key := "%s:%s:%s:%s:%s:%s" % [carry_kind(), carry.get("drink", ""), carry.get("verres", carry.get("full", "")), carry.get("fill", ""), carry.get("items", ""), carry.get("entame", "")]
 	if key != _carry_key:
 		_carry_key = key
+		var kind := carry_kind()
+		var was := _carry_was
+		_carry_was = kind
 		for c in _carry_view.get_children():
-			c.queue_free()
-		match carry_kind():
+			if kind == "" and was != "":
+				_throw_off(c, was)
+			else:
+				c.queue_free()
+		match kind:
 			"fut":
 				var k := Props.blend("bar/fut")
 				k.position = Vector3(0.0, -0.62, -0.62)
@@ -434,9 +440,107 @@ func _update_carry_view(delta: float) -> void:
 					_carry_view.add_child(g)
 		for mi: MeshInstance3D in _carry_view.find_children("*", "MeshInstance3D", true, false):
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if kind != "" and was == "":
+			_fly_in_from(_handoff_pos())
 	_open_top_pack(delta)
 	var sway := Vector3(sin(_bob) * 0.012, absf(cos(_bob)) * -0.015, 0.0)
-	_carry_view.position = _carry_view.position.lerp(sway, minf(1.0, delta * 8.0))
+	_carry_base = _carry_base.lerp(sway, minf(1.0, delta * 8.0))
+	_carry_view.position = _carry_base
+	_fly_carry(delta)
+
+
+# ---------------------------------------------------------------- take / put down
+
+## Whatever he takes flies from where it was into his hands, and whatever he puts down flies
+## from his hands to where it goes (the thing he aims at), for every carry kind.
+const FLY_TIME := 0.28
+var _carry_was := ""
+var _carry_base := Vector3.ZERO
+var _fly_in := 0.0
+var _fly_off := Vector3.ZERO
+var _fly_rot := 0.0
+var _flying_off: Array = []     # [node, from Transform3D, to Vector3, t, spin]
+var _last_focus_pos := Vector3.ZERO
+var _last_focus_t := -10.0
+
+
+## Where the thing he takes comes from, or goes to: what he aims at (or aimed at a moment
+## ago), else just in front of him.
+func _handoff_pos() -> Vector3:
+	var f: Node = focus
+	if f and is_instance_valid(f) and f is Node3D:
+		return _anchor_of(f as Node3D)
+	if Time.get_ticks_msec() / 1000.0 - _last_focus_t < 0.6:
+		return _last_focus_pos
+	return camera.global_position + aim_dir() * 1.1 - camera.global_basis.y * 0.25
+
+
+static func _anchor_of(n: Node3D) -> Vector3:
+	if n.has_method("hold_pos"):
+		return n.hold_pos()
+	return n.global_position + Vector3(0, 1.0, 0)
+
+
+func _fly_in_from(from: Vector3) -> void:
+	var anchor := Vector3(0.25, -0.4, -0.7)
+	if _carry_view.get_child_count() > 0:
+		var c := _carry_view.get_child(0)
+		if c is Node3D:
+			anchor = (c as Node3D).position
+	_fly_off = camera.to_local(from) - anchor
+	# Not from behind his head: it comes from in front at worst.
+	_fly_off.z = minf(_fly_off.z, 0.0)
+	_fly_in = 1.0
+	_fly_rot = randf_range(-0.6, 0.6)
+
+
+## The things he just put down leave his view for the world, then fly where they go.
+func _throw_off(c: Node, kind: String) -> void:
+	if not (c is Node3D):
+		c.queue_free()
+		return
+	var n := c as Node3D
+	var tr := n.global_transform
+	_carry_view.remove_child(n)
+	world.add_child(n)
+	n.global_transform = tr
+	var to := _handoff_pos()
+	if kind == "packs":
+		# The empty cartons go on the floor at his feet, folded away.
+		to = global_position + aim_dir() * Vector3(1, 0, 1) * 0.6 + Vector3(0, 0.1, 0)
+	_flying_off.append([n, tr, to, 0.0, randf_range(-1.0, 1.0), kind == "packs"])
+
+
+func _fly_carry(delta: float) -> void:
+	if focus and is_instance_valid(focus) and focus is Node3D:
+		_last_focus_pos = _anchor_of(focus as Node3D)
+		_last_focus_t = Time.get_ticks_msec() / 1000.0
+	if _fly_in > 0.0:
+		_fly_in = maxf(0.0, _fly_in - delta / FLY_TIME)
+		var e := _fly_in * _fly_in * (3.0 - 2.0 * _fly_in)
+		var arc := Vector3(0, sin(e * PI) * 0.12, 0)
+		_carry_view.position += _fly_off * e + arc
+		_carry_view.rotation = Vector3(0, 0, _fly_rot * e)
+	elif _carry_view.rotation != Vector3.ZERO:
+		_carry_view.rotation = Vector3.ZERO
+	for k in range(_flying_off.size() - 1, -1, -1):
+		var f: Array = _flying_off[k]
+		var n: Node3D = f[0]
+		if not is_instance_valid(n):
+			_flying_off.remove_at(k)
+			continue
+		f[3] = float(f[3]) + delta / (FLY_TIME * (1.6 if f[5] else 1.0))
+		var t: float = minf(1.0, f[3])
+		var e := t * t * (3.0 - 2.0 * t)
+		var from: Transform3D = f[1]
+		var to: Vector3 = f[2]
+		var at := from.origin.lerp(to, e) + Vector3(0, sin(e * PI) * (0.35 if f[5] else 0.18), 0)
+		n.global_transform = Transform3D(from.basis.rotated(Vector3.UP, float(f[4]) * e), at)
+		if t > 0.6:
+			n.scale = Vector3.ONE * clampf(1.0 - (t - 0.6) / 0.4, 0.05, 1.0)
+		if t >= 1.0:
+			n.queue_free()
+			_flying_off.remove_at(k)
 
 
 var _top_pack: Node3D

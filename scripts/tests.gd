@@ -50,6 +50,7 @@ static func run(main: Node, which: String) -> void:
 			"rue": await _rue()
 			"poings": await _poings()
 			"emporter": await _emporter()
+			"prendre": await _prendre()
 		if _main.world:
 			_main.teardown()
 			await wait(0.3)
@@ -1502,6 +1503,31 @@ static func _rue() -> void:
 		eyes(w, Vector3(dx + 0.5, 0.1, z - 5.0), Vector3(dx, 1.6, z + 6.0))
 		await wait(0.6)
 		await shot("rue_interieur_%dh" % int(hour))
+
+
+## Taking and putting down: the can flies from the fridge into his hand, and back.
+static func _prendre() -> void:
+	var w := await _new_game(true, true)
+	var b := Bar.of(w)
+	var fp: Vector3 = b._cooler.global_position
+	var fwd := -b._cooler.global_basis.z
+	eyes(w, fp + fwd * 1.3, fp + Vector3(0, 0.6, 0))
+	await wait(0.5)
+	w.player._last_focus_pos = b._cooler_point.global_position
+	w.player._last_focus_t = Time.get_ticks_msec() / 1000.0
+	w.player.carry = {"kind": "canette", "drink": Catalog.DRINKS.keys()[0]}
+	await wait(0.1)
+	await shot("prendre_vol")
+	await wait(0.5)
+	await shot("prendre_main")
+	w.player._last_focus_pos = b._cooler_point.global_position
+	w.player._last_focus_t = Time.get_ticks_msec() / 1000.0
+	w.player.carry = {}
+	await wait(0.12)
+	await shot("poser_vol")
+	check(w.player._flying_off.size() == 1, "la canette posée vole vers le frigo")
+	await wait(0.5)
+	check(w.player._flying_off.is_empty(), "puis disparaît")
 
 
 ## No place left at a table: the client takes his can at the bar and goes off with it.
