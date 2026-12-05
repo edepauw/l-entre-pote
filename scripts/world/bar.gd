@@ -24,6 +24,9 @@ var _pouring := [false, false, false]
 var _streams: Array = []
 var _rack: Node3D
 var _pour_sfx := 0.0
+var _cooler: Node3D
+var _cooler_label: Label3D
+const COOLER := Vector3(1.05, 0.0, -0.15)
 var _was_running := false
 
 
@@ -94,6 +97,21 @@ func setup(model: Node3D) -> void:
 	add_child(sink)
 	_rack = Node3D.new()
 	add_child(_rack)
+	# The cooler under the counter, at the other end from the kegs: cans from the
+	# supermarket, before there are kegs and taps.
+	_cooler = Node3D.new()
+	_cooler.position = COOLER
+	add_child(_cooler)
+	Geo.box(_cooler, Vector3(0.62, 0.36, 0.4), Vector3(0, 0.18, 0), Geo.std(Color(0.15, 0.4, 0.75), 0.5))
+	Geo.box(_cooler, Vector3(0.64, 0.06, 0.42), Vector3(0, 0.39, 0), Geo.std(Color(0.95, 0.95, 0.95), 0.4))
+	Geo.box(_cooler, Vector3(0.3, 0.03, 0.05), Vector3(0, 0.44, 0), Geo.std(Color(0.9, 0.9, 0.9), 0.4))
+	_cooler_label = Geo.label(_cooler, "", Vector3(0, 0.2, -0.205), 26, Color(1, 1, 1), PI, 6)
+	_cooler_label.pixel_size = 0.003
+	var cp := BarPoint.new()
+	cp.bar = self
+	cp.kind = "glaciere"
+	cp.position = COOLER + Vector3(0, 0.42, -0.05)
+	add_child(cp)
 
 
 func _ready() -> void:
@@ -127,6 +145,9 @@ func refresh() -> void:
 			add_child(k)
 			kegs[i] = k
 		_label_handle(i, d)
+	if _cooler_label:
+		var n := Game.cans_total()
+		_cooler_label.text = "%d canette%s" % [n, "s" if n > 1 else ""] if n > 0 else "vide"
 	for c in _rack.get_children():
 		c.queue_free()
 	var n := mini(Game.glasses_clean, 12)
@@ -210,7 +231,41 @@ func keg_left(d: String) -> float:
 
 
 func available(d: String) -> bool:
-	return tap_of(d) >= 0
+	return tap_of(d) >= 0 or int(Game.cans.get(d, 0)) > 0
+
+
+## A can out of the cooler (one less of drink d). False when there is none.
+func take_can(d: String) -> bool:
+	if int(Game.cans.get(d, 0)) <= 0:
+		return false
+	Game.cans[d] = int(Game.cans[d]) - 1
+	if int(Game.cans[d]) <= 0:
+		Game.cans.erase(d)
+		var m: String = Catalog.DRINKS[d].marque if Catalog.DRINKS.has(d) else d
+		Game.notify("Jean-Mi (habitué)", "Patron, y'a plus de %s dans la glacière !" % m)
+	refresh()
+	return true
+
+
+## The can to hand over: what the client waiting longest wants, if the cooler has it;
+## else the drink there is most of.
+func can_to_take() -> String:
+	var best := ""
+	var waited := -1.0
+	for n in get_tree().get_nodes_in_group("npc"):
+		if n is Npc and n.state == "commande" and int(Game.cans.get(n.order, 0)) > 0:
+			var w: float = n._order_time - n.timer
+			if w > waited:
+				waited = w
+				best = n.order
+	if best != "":
+		return best
+	var most := 0
+	for d in Game.cans:
+		if int(Game.cans[d]) > most:
+			most = int(Game.cans[d])
+			best = d
+	return best
 
 
 # ---------------------------------------------------------------- per-frame
@@ -356,6 +411,8 @@ func serve(i: int, client: Npc) -> void:
 ## Sophie pours off-screen: costs a glass and a serving like everybody else.
 func staff_pour(d: String) -> bool:
 	var i := tap_of(d)
+	if i < 0:
+		return take_can(d)
 	if Game.glasses_clean <= 0 or i < 0:
 		return false
 	_take_glass()
@@ -429,6 +486,24 @@ func point_action(p: BarPoint, actor: Node) -> Dictionary:
 			if left >= 0.0:
 				return {"text": "Fût de %s : encore %d demis" % [mq, int(left)], "job": "hint", "time": 1.0}
 			return {}
+		"glaciere":
+			var c: Dictionary = actor.carry
+			var n := Game.cans_total()
+			if c.get("kind", "") == "packs":
+				if not (c.get("due", {}) as Dictionary).is_empty():
+					return {"text": "Ces packs ne sont pas payés", "job": "hint", "time": 1.0}
+				var cans := Supermarche.packs_in(c) * Catalog.PACK
+				if n >= Game.COOLER_CAP:
+					return {"text": "La glacière est pleine (%d canettes)" % n, "job": "hint", "time": 1.0}
+				return {"text": "Ranger %d canettes dans la glacière (%d/%d)" % [mini(cans, Game.COOLER_CAP - n), n, Game.COOLER_CAP], "job": "ranger", "time": 1.0, "verb": "Rangement"}
+			if c.get("kind", "") == "canette":
+				return {"text": "Remettre la canette de %s dans la glacière" % Catalog.DRINKS[c.drink].marque, "job": "can_back", "time": 0.0}
+			if not c.is_empty():
+				return {}
+			if n <= 0:
+				return {"text": "Glacière vide : va acheter des packs au Carrefourre (à gauche en sortant)", "job": "hint", "time": 1.0}
+			var cdn := can_to_take()
+			return {"text": "Prendre une %s (%d en glacière)" % [Catalog.DRINKS[cdn].marque, int(Game.cans[cdn])], "job": "canette", "time": 0.0}
 		"plonge":
 			var dirty := int(actor.carry.get("verres", 0)) if actor.carry.get("kind", "") == "verres" else 0
 			if dirty > 0:
@@ -455,6 +530,34 @@ func point_done(p: BarPoint, actor: Node, a: Dictionary) -> void:
 			Game.taps[p.index] = Game._no_keg()
 			actor.carry = {"kind": "fut", "drink": d, "full": false}
 			Sfx.play_at("thud", p.global_position, 1.4, -6.0)
+			refresh()
+		"ranger":
+			var c: Dictionary = actor.carry
+			var room := Game.COOLER_CAP - Game.cans_total()
+			var items: Dictionary = c.get("items", {})
+			for dk in items.keys():
+				var put := mini(int(items[dk]) * Catalog.PACK, room)
+				if put <= 0:
+					continue
+				Game.cans[dk] = int(Game.cans.get(dk, 0)) + put
+				room -= put
+				items[dk] = int(items[dk]) - int(ceil(float(put) / Catalog.PACK))
+				if int(items[dk]) <= 0:
+					items.erase(dk)
+			actor.carry = {"kind": "packs", "items": items, "due": {}} if not items.is_empty() else {}
+			Sfx.play_at("thud", p.global_position, 1.8, -8.0)
+			refresh()
+			if Game.tutorial_step == 1:
+				Game.tutorial_step = 2
+		"canette":
+			var cd := can_to_take()
+			if cd != "" and (actor.carry as Dictionary).is_empty() and take_can(cd):
+				actor.carry = {"kind": "canette", "drink": cd}
+				Sfx.play_at("click", p.global_position, 1.4, -10.0)
+		"can_back":
+			var bd: String = actor.carry.drink
+			Game.cans[bd] = int(Game.cans.get(bd, 0)) + 1
+			actor.carry = {}
 			refresh()
 		"wash":
 			var n := int(actor.carry.get("verres", 0))

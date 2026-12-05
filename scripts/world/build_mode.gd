@@ -197,8 +197,6 @@ func _confirm_place() -> void:
 	else:
 		Game.stock.erase(placing)
 		world.place_item(placing, pos, ghost_rot, view_level)
-		if Game.tutorial_step == 1:
-			Game.tutorial_step = 2
 	Sfx.play("buy")
 	placing = ""
 	moving = null

@@ -58,6 +58,13 @@ var needs_intro := false
 var _lid := 0
 var layout := {}
 var tutorial_step := 0
+## Cans in the cooler behind the counter, per drink id (bought in packs at the supermarket).
+var cans := {}
+const COOLER_CAP := 48
+## The phone comes later (a reconditioned one, at the supermarket): until then, no orders,
+## no apps, the boss does his shopping on foot.
+var phone_unlocked := false
+const PHONE_PRICE := 150
 ## Has the bar been opened at least once (ends the first day's express deliveries).
 var ever_opened := false
 
@@ -81,8 +88,10 @@ static func _no_keg() -> Dictionary:
 
 
 func reset() -> void:
-	# Just enough for a new counter and a keg of blonde: everything else is earned.
-	money = int(round(float(Catalog.ITEMS.comptoir.price) * Catalog.NEW_MARKUP / 5.0)) * 5 + int(Catalog.ITEMS.fut_kro.price)
+	# The old zinc is already there (Roger's): just enough for a few packs at the supermarket.
+	money = 60
+	cans = {}
+	phone_unlocked = false
 	day = 1
 	minutes = DAY_START
 	is_open = false
@@ -131,7 +140,25 @@ func _new_ledger() -> void:
 		"ivresse": [],
 		# What went wrong, as it happened: {t, kind, who}.
 		"incidents": [],
-		"refus": 0, "servi_ivre": 0}
+		"refus": 0, "servi_ivre": 0,
+		# Cans bought at the supermarket tonight (euros): the drinks' cost, like the kegs'.
+		"courses": 0}
+
+
+## Packs paid at the supermarket: money out, and the drinks' cost in the Compta.
+func groceries(amount: int, label: String) -> bool:
+	if not spend(amount, label):
+		return false
+	tonight.courses = int(tonight.get("courses", 0)) + amount
+	return true
+
+
+## Cans in the cooler, all drinks.
+func cans_total() -> int:
+	var n := 0
+	for d in cans:
+		n += int(cans[d])
+	return n
 
 
 ## A glass of drink d sold at `price` (paid into the counter's till).
@@ -177,6 +204,7 @@ func drink_totals(night: Dictionary = {}) -> Dictionary:
 		cost += float(n.tires[d]) * demi_cost(d)
 	for d in n.get("pertes", {}):
 		loss += float(n.pertes[d]) * demi_cost(d)
+	cost += float(n.get("courses", 0))
 	return {"ca": ca, "cost": int(round(cost)), "loss": int(round(loss)), "marge": ca - int(round(cost))}
 
 
@@ -433,7 +461,7 @@ func save_game() -> void:
 	var data := {
 		"version": 1, "money": money, "day": day, "reputation": reputation, "orders": orders, "deliveries": deliveries,
 		"stock": stock, "staff": staff, "staff_pending": staff_pending, "zones": zones_cleared, "works": works, "walls": wall_finish, "grades": grades, "market": market, "trend": trend, "ceiling": ceiling, "ceiling_work": ceiling_work, "layout": layout,
-		"tutorial": tutorial_step, "ever_opened": ever_opened, "needs_intro": needs_intro, "small_room": true, "last_night": last_night, "taps": taps, "glasses": glasses_total, "history": history,
+		"tutorial": tutorial_step, "ever_opened": ever_opened, "needs_intro": needs_intro, "small_room": true, "last_night": last_night, "taps": taps, "glasses": glasses_total, "history": history, "cans": cans, "phone": phone_unlocked,
 		"messages": messages.slice(0, 40), "ledger": ledger.slice(0, 40), "reviews": reviews.slice(0, 20),
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
@@ -477,6 +505,9 @@ func load_game() -> bool:
 	ever_opened = bool(data.get("ever_opened", true))
 	last_night = data.get("last_night", {})
 	history = data.get("history", [])
+	cans = data.get("cans", {})
+	# Saves from before the supermarket had their phone from the start.
+	phone_unlocked = bool(data.get("phone", true))
 	if data.has("taps"):
 		taps = data.taps
 	elif data.has("kegs"):

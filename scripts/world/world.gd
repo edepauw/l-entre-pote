@@ -41,6 +41,7 @@ var _rng := RandomNumberGenerator.new()
 var _sign_label: Label3D
 var _sign_board: MeshInstance3D
 var fast_forward := 1.0
+var supermarche: Supermarche
 
 
 func build_world(load_save: bool) -> void:
@@ -62,6 +63,7 @@ func build_world(load_save: bool) -> void:
 	add_child(nav)
 	_hangar()
 	_street()
+	supermarche = Supermarche.build(self)
 	structure = Structure.new()
 	nav.add_child(structure)
 	placed_root = Node3D.new()
@@ -379,10 +381,11 @@ func _street() -> void:
 const BAR_START := Vector3(-6.5, 0, 7.7)
 
 
-## What the boss finds the first day: an empty room. He orders the counter and a keg on
-## his phone (delivered at once the first day) and builds the bar himself.
+## What the boss finds the first day: Roger's old zinc facing the door, the cooler behind
+## it, nothing to drink. He buys packs at the supermarket next door and serves cans.
 func _starter_layout() -> void:
 	structure.rebuild()
+	place_item("comptoir", BAR_START, 0.0, 0)
 
 
 func _load_layout(d: Dictionary) -> void:
@@ -481,8 +484,6 @@ func _on_unpacked(item_id: String, _at: Vector3, pc: Parcel) -> void:
 				bar.refresh()
 		return
 	Game.stock.append(item_id)
-	if Game.tutorial_step == 0:
-		Game.tutorial_step = 1
 	builder.start_place_new(item_id)
 
 

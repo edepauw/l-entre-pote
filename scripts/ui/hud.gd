@@ -309,11 +309,11 @@ func _update_prompt() -> void:
 func _update_hint() -> void:
 	var t := ""
 	match Game.tutorial_step:
-		0: t = "[Z][Q][S][D] pour marcher, la souris pour regarder, [E] pour agir. Le bar est vide : sors ton téléphone [Tab] et commande un comptoir et un fût."
-		1: t = "Tes colis arrivent devant la porte. Vise-les et [E] pour les déballer, puis [Clic gauche] pour poser, [Molette] pour tourner."
+		0: t = "[Z][Q][S][D] pour marcher, la souris pour regarder, [E] pour agir. Rien à boire au bar : sors, va au Carrefourre (à gauche sur le trottoir), prends des packs en rayon et paie à la caisse."
+		1: t = "Rapporte les packs au bar et range-les dans la glacière, derrière le zinc, avec [E]."
 		2: t = "Prêt ? Tourne la pancarte « OUVERT » à droite de la porte avec [E]."
-		3: t = "Un client attend au comptoir ? [E] sur le tapis pour prendre un verre propre, maintiens [E] sur le bon robinet et lâche au trait blanc, puis [E] sur le client pour le servir."
-		4: t = "Ramasse les verres vides un par un avec [E] et lave-les à la plonge. Les fûts se commandent sur le téléphone [Tab]."
+		3: t = "Un client attend au comptoir ? [E] sur la glacière pour prendre une canette de ce qu'il veut, puis [E] sur lui pour le servir."
+		4: t = "Les canettes vides finissent par terre : vise-les et [E] pour ramasser. Quand la glacière se vide, retourne au Carrefourre."
 		5: t = "[B] pour construire : sols, murs, escaliers. Les colis déballés vont dans la réserve."
 	_postit.text = t
 	_postit.visible = t != "" and not phone_open() and _report == null and not is_instance_valid(minigame)

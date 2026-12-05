@@ -572,10 +572,13 @@ func serve() -> void:
 	if state != "commande":
 		return
 	var bar := Bar.of(world)
-	if bar == null or not bar.staff_pour(order):
+	if bar == null:
 		return
-	Sfx.play_at("pour", global_position, 1.0)
-	receive({"drink": order, "fill": 0.88, "quality": "bien"})
+	var can := Bar.tap_of(order) < 0
+	if not bar.staff_pour(order):
+		return
+	Sfx.play_at("click" if can else "pour", global_position, 1.0)
+	receive({"drink": order, "fill": 1.0 if can else 0.88, "quality": "bien", "can": can})
 
 
 ## Takes the glass handed over the zinc. Returns false (and keeps the boss's glass in his
@@ -634,7 +637,7 @@ func _start_drinking(g: Dictionary) -> void:
 	state = "boire"
 	timer = randf_range(24.0, 40.0) * (1.0 + clampf(world.beauty(), -1.0, 4.0) * 0.12)
 	avatar.gesture("interact-right", 0.5)
-	_glass = Chope.make(world)
+	_glass = Chope.make_can(world) if g.get("can", false) else Chope.make(world)
 	_glass.set_drink(g.drink)
 	_glass.set_fill(float(g.fill))
 	_glass.rb.global_position = avatar.global_position + avatar.global_basis.z * 0.4 + Vector3(0, 1.1, 0)
@@ -740,7 +743,11 @@ func _glass_dropped(g: Chope) -> void:
 		Game.lost(g.drink, g.fill)
 	g.rb.queue_free()
 	if world:
-		DirtyGlass.put_down(world, at, global_position)
+		if g.is_can:
+			# A can: crushed and dropped where he stands, for someone to pick up.
+			world.spawn_mess("canette", Vector3(at.x, 0.0, at.z))
+		else:
+			DirtyGlass.put_down(world, at, global_position)
 
 
 func _exit_tree() -> void:
@@ -1043,7 +1050,7 @@ func hold_action(actor: Node) -> Dictionary:
 	if state == "commande" and not ko and actor.has_method("carry_kind"):
 		var want: String = Catalog.DRINKS[order].name
 		var c: Dictionary = actor.carry
-		if c.get("kind", "") == "verre" and c.get("drink", "") != "":
+		if c.get("kind", "") in ["verre", "canette"] and c.get("drink", "") != "":
 			return {"text": "Servir %s" % Catalog.DRINKS[c.drink].name, "time": 0.0, "job": "give", "verb": "Service"}
 		if drunk >= REFUSE_FROM:
 			# He wants another one, and he can hardly stand: the boss may say no.
@@ -1078,8 +1085,9 @@ func hold_done(_actor: Node, action: Dictionary) -> void:
 			serve()
 		"give":
 			var c: Dictionary = _actor.carry
-			if c.get("kind", "") == "verre" and c.get("drink", "") != "":
-				var info := {"drink": c.drink, "fill": float(c.get("fill", 0.9)), "quality": str(c.get("quality", "bien"))}
+			if c.get("kind", "") in ["verre", "canette"] and c.get("drink", "") != "":
+				var can: bool = c.kind == "canette"
+				var info := {"drink": c.drink, "fill": 1.0 if can else float(c.get("fill", 0.9)), "quality": "bien" if can else str(c.get("quality", "bien")), "can": can}
 				if c.drink != order:
 					avatar.gesture("emote-no", 1.0)
 				if receive(info):

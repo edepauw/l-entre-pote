@@ -281,11 +281,22 @@ const MUM_TEXTS := [
 	"J'ai vu ton bar sur internet ! Enfin je crois. C'est bien le hangar gris ?", "Ton père dit que le billard c'est un bon investissement. Il veut jouer gratuit.",
 ]
 const WELCOME := [
-	["Tonton Roger", "Salut fiston ! Le local est à toi. Il est vide : commande un comptoir dans l'appli Matériel et un fût dans l'appli Boissons, aujourd'hui ils livrent tout de suite. Je t'ai laissé 6 verres."],
-	["Tonton Roger", "Quand un fût est vide : tu le débranches, tu le jettes, et tu en commandes un autre. Et lave tes verres, bon sang."],
+	["Tonton Roger", "Salut fiston ! Le local est à toi, avec mon vieux zinc et la glacière derrière. Pas de fût, pas de tireuse qui marche : tu vas acheter des packs au Carrefourre, juste à gauche en sortant, et tu sers en canette. Je t'ai laissé 6 verres et 60 balles."],
+	["Tonton Roger", "Les canettes vides, ils les jettent par terre. Ramasse, sinon ça fait boui-boui."],
 	["Tonton Roger", "Je te préviens, c'est pas joli-joli : crépi moisi et béton nu. Les clients aiment la déco, ils restent plus longtemps dans un bel endroit. En mode construction tu peux changer le papier peint et les sols."],
 	["Tonton Roger", "Ah, et tourne la pancarte OUVERT, sinon personne vient. Je te fais confiance. Bises, Roger."],
 ]
+
+## Cans in a pack bought at the supermarket.
+const PACK := 6
+
+
+## What a pack of drink d costs at the supermarket: dearer per serving than a keg (that is
+## what the taps are for), a little under what the clients pay.
+static func pack_price(d: String) -> int:
+	var it: Dictionary = ITEMS.get("fut_" + d, {})
+	return maxi(4, int(ceil(float(it.get("price", 40)) / 30.0 * PACK * 1.35)))
+
 
 const TROUBLE_NAMES := ["Rayan", "Alex", "Rocky", "Bob", "Jean-Michel", "Kévin", "Teddy", "Gaston"]
 

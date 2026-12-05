@@ -326,7 +326,7 @@ func _work_sound(job: String, delta: float) -> void:
 func _after_done(a: Dictionary) -> void:
 	if a.job == "give" and Game.tutorial_step == 3:
 		Game.tutorial_step = 4
-	elif a.job == "wash" and Game.tutorial_step == 4:
+	elif a.job in ["wash", "clean"] and Game.tutorial_step == 4:
 		Game.tutorial_step = 5
 
 
@@ -367,7 +367,7 @@ func take_dirty_glass() -> bool:
 
 ## Keg on the shoulder or a stack of dirty glasses, bottom of the view, like any held item.
 func _update_carry_view(delta: float) -> void:
-	var key := "%s:%s:%s:%s" % [carry_kind(), carry.get("drink", ""), carry.get("verres", carry.get("full", "")), carry.get("fill", "")]
+	var key := "%s:%s:%s:%s:%s" % [carry_kind(), carry.get("drink", ""), carry.get("verres", carry.get("full", "")), carry.get("fill", ""), carry.get("items", "")]
 	if key != _carry_key:
 		_carry_key = key
 		for c in _carry_view.get_children():
@@ -389,6 +389,25 @@ func _update_carry_view(delta: float) -> void:
 					g.set_drink(carry.drink)
 					g.set_fill(float(carry.get("fill", 0.9)))
 				_carry_view.add_child(g)
+			"canette":
+				var cn := Chope.make_can(_carry_view)
+				cn.rb.freeze = true
+				cn.rb.collision_layer = 0
+				cn.rb.collision_mask = 0
+				cn.set_drink(str(carry.drink))
+				cn.rb.position = Vector3(0.17, -0.27, -0.55)
+				cn.rb.rotation.y = 0.4
+			"packs":
+				var k := 0
+				for d: String in carry.get("items", {}):
+					for i in int(carry.items[d]):
+						var m := Supermarche.pack_model(d)
+						# Stacked low on the right: the boss still sees where he goes.
+						m.position = Vector3(0.36, -0.62 + k * 0.11, -0.72)
+						m.scale = Vector3.ONE * 0.8
+						m.rotation.y = -0.35 + 0.08 * (k % 2)
+						_carry_view.add_child(m)
+						k += 1
 			"verres":
 				for i in int(carry.verres):
 					var g := Glass.make(false)

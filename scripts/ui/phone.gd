@@ -80,6 +80,10 @@ func toggle() -> void:
 
 
 func open() -> void:
+	if not Game.phone_unlocked:
+		# No phone yet: one is for sale at the Carrefourre, by the door.
+		Game.toast.emit("Pas encore de téléphone : il y en a un reconditionné au Carrefourre (%s)." % Game.fmt(Game.PHONE_PRICE), UiTheme.BAD)
+		return
 	opened = true
 	visible = true
 	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
