@@ -82,6 +82,9 @@ static func _drop(model: Node3D, n: String) -> void:
 
 
 func _process(_dt: float) -> void:
+	# The tower comes with the kegs: none on the zinc while the boss serves cans (no phone
+	# to order kegs yet, see Game.phone_unlocked).
+	visible = Game.phone_unlocked
 	_apply()
 
 

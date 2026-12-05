@@ -446,6 +446,8 @@ func point_action(p: BarPoint, actor: Node) -> Dictionary:
 		return {}
 	if broken():
 		return {}
+	if p.kind in ["tap", "keg"] and not Game.phone_unlocked:
+		return {}           # no tower and no kegs yet: the cans come first
 	var d := drink_of(p.index)
 	var dn: String = Catalog.DRINKS[d].name if d != "" else ""
 	var mq: String = Catalog.DRINKS[d].marque if d != "" else ""
