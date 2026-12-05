@@ -34,7 +34,9 @@ EYE_OUT = 0.012         # how far the eyeball stands out of the face
 EYE_TURN = 10.0         # degrees each eye is turned outwards
 LID_GAP = 0.0012        # lid's inner skin over the eyeball
 LID_THICK = 0.004       # thickness of the lid's edge
+FILLET = 0.006          # where the skin over the eyeball meets the face, rounded over this
 OPEN_W = 50.0           # degrees: the opening's corners, round from the eye's front
+OPEN_IN = 40.0          # the inner corner (by the nose) less far round: further, it sank under the face
 OPEN_UP = 24.0          # degrees: the upper lid's edge above the middle, open
 OPEN_DOWN = 26.0        # degrees: the lower lid's edge below the middle
 LOW_RISE = 0.25         # share of OPEN_DOWN the lower lid comes up as the eye shuts
@@ -138,13 +140,27 @@ eyes = {"Left": Eye(1.0), "Right": Eye(-1.0)}
 
 def opening(alpha, grow=1.0):
     """The almond's edge at alpha (0 the outer corner, pi/2 the top): (a, e) degrees."""
-    a = OPEN_W * math.cos(alpha) * grow
+    a = (OPEN_W if math.cos(alpha) >= 0.0 else OPEN_IN) * math.cos(alpha) * grow
     e = (OPEN_UP if math.sin(alpha) >= 0.0 else OPEN_DOWN) * math.sin(alpha) * grow
     return a, e
 
 
 def smooth(t):
     return t * t * (3.0 - 2.0 * t)
+
+
+def smooth_max(a, b, k):
+    """max(a, b), rounded off over k where they meet (exactly the max further apart)."""
+    h = max(k - abs(a - b), 0.0) / k
+    return max(a, b) + h * h * k * 0.25
+
+
+def cover(x, z):
+    """Height (along f, from the eye's middle) of the eyeball's surface under the skin at x, z
+    across it, the lid's thickness added; far below where x, z is off the eyeball."""
+    r = EYE_R + LID_GAP + LID_THICK
+    d2 = x * x + z * z
+    return math.sqrt(r * r - d2) if d2 < r * r else -1.0
 
 
 # --- the lids, in the face's own skin ----------------------------------------------------
@@ -233,13 +249,12 @@ for side, e in eyes.items():
                 z = ez + (bz - ez) * w
                 hit = face_tree.ray_cast(e.c + e.s * x + e.u * z + e.f * 0.08, -e.f)
                 ground = hit[0] if hit[0] is not None else on_eye
-                lift0 = max(0.0, (on_eye - ground).dot(e.f))
-                p = ground + e.f * (lift0 * (1.0 - w) ** 2 + 0.0003)
-                # Never into the eyeball: over it, the skin keeps the lid's thickness.
-                q = p - e.c
-                floor = EYE_R + LID_GAP + LID_THICK
-                if q.length < floor:
-                    p = e.c + q.normalized() * floor
+                # The skin's height (along f) is the higher of the face and the eyeball under
+                # its lid's thickness, blended smoothly where they meet: a hard max leaves a
+                # crease round the socket, and a notch at the inner corner where the skin
+                # drops from the eyeball to the face.
+                h = smooth_max((ground - e.c).dot(e.f), cover(x, z), FILLET)
+                p = e.c + e.s * x + e.u * z + e.f * (h + 0.0003)
             v = bm.verts.new(p)
             v[dl][gi_head] = 1.0
             v[lid_id] = next_id[0]
