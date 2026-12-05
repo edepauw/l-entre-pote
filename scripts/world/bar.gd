@@ -25,7 +25,6 @@ var _streams: Array = []
 var _rack: Node3D
 var _pour_sfx := 0.0
 var _cooler: Node3D
-var _cooler_label: Label3D
 const COOLER := Vector3(1.05, 0.0, -0.15)
 var _was_running := false
 
@@ -119,20 +118,91 @@ func setup(model: Node3D) -> void:
 	_build_cooler(COOLER)
 
 
+## The boss's little fridge (models/bar/frigo.glb, tools/blender/frigo.py): a glass door that
+## swings open while he aims at it, and the cans themselves on its shelves, one for one with
+## Game.cans (4 levels of 4 x 3, Game.COOLER_CAP).
 func _build_cooler(at: Vector3) -> void:
 	_cooler = Node3D.new()
 	_cooler.position = at
 	add_child(_cooler)
-	Geo.box(_cooler, Vector3(0.62, 0.36, 0.4), Vector3(0, 0.18, 0), Geo.std(Color(0.15, 0.4, 0.75), 0.5))
-	Geo.box(_cooler, Vector3(0.64, 0.06, 0.42), Vector3(0, 0.39, 0), Geo.std(Color(0.95, 0.95, 0.95), 0.4))
-	Geo.box(_cooler, Vector3(0.3, 0.03, 0.05), Vector3(0, 0.44, 0), Geo.std(Color(0.9, 0.9, 0.9), 0.4))
-	_cooler_label = Geo.label(_cooler, "", Vector3(0, 0.2, -0.205), 26, Color(1, 1, 1), PI, 6)
-	_cooler_label.pixel_size = 0.003
-	var cp := BarPoint.new()
-	cp.bar = self
-	cp.kind = "glaciere"
-	cp.position = at + Vector3(0, 0.42, -0.05)
-	add_child(cp)
+	var model := Props.blend("bar/frigo")
+	_cooler.add_child(model)
+	_door = model.find_child("porte", true, false) as Node3D
+	var lamp := OmniLight3D.new()
+	lamp.position = Vector3(0, 0.72, 0.0)
+	lamp.light_color = Color(0.85, 0.93, 1.0)
+	lamp.light_energy = 0.7
+	lamp.omni_range = 0.75
+	_cooler.add_child(lamp)
+	_cans = Node3D.new()
+	_cooler.add_child(_cans)
+	_cooler_point = BarPoint.new()
+	_cooler_point.bar = self
+	_cooler_point.kind = "glaciere"
+	_cooler_point.position = at + Vector3(0, 0.55, -0.27)
+	add_child(_cooler_point)
+
+
+var _door: Node3D
+var _door_hold := 0.0
+var _door_open := 0.0
+var _cans: Node3D
+var _cooler_point: BarPoint
+var _can_shown: Array = []      # drink id per slot ("" empty)
+const FRIDGE_LEVEL := 0.1775
+const FRIDGE_FLOOR := 0.125
+
+
+## Where can slot k stands in the fridge: the top level first, the front row first.
+static func _can_slot(k: int) -> Vector3:
+	var level := 3 - k / 12
+	var row := (k % 12) / 4
+	var col := k % 4
+	return Vector3(-0.156 + col * 0.104, FRIDGE_FLOOR + level * FRIDGE_LEVEL + 0.004 + 0.08, -0.15 + row * 0.105)
+
+
+## The cans on the shelves, as many and as many of each as Game.cans.
+func _fill_fridge() -> void:
+	if _cans == null:
+		return
+	var want: Array = []
+	var ids: Array = Game.cans.keys()
+	ids.sort()
+	for d in ids:
+		for i in int(Game.cans[d]):
+			if want.size() < Game.COOLER_CAP:
+				want.append(d)
+	while _can_shown.size() < Game.COOLER_CAP:
+		_can_shown.append(null)
+	for k in Game.COOLER_CAP:
+		var d: String = want[k] if k < want.size() else ""
+		if _can_shown[k] is String and _can_shown[k] == d:
+			continue
+		_can_shown[k] = d
+		var c := _cans.get_node_or_null("c%d" % k) as Node3D
+		if d == "":
+			if c:
+				c.visible = false
+			continue
+		if c == null:
+			c = Props.blend("bar/canette")
+			c.name = "c%d" % k
+			c.position = _can_slot(k)
+			c.rotation.y = randf() * TAU
+			_cans.add_child(c)
+		c.visible = true
+		label_keg(c, d)
+
+
+## The door: open while the boss aims at the fridge, shut a moment after.
+func _swing_door(delta: float) -> void:
+	if _door == null:
+		return
+	_door_hold -= delta
+	var target := 1.0 if _door_hold > 0.0 else 0.0
+	_door_open = move_toward(_door_open, target, delta * (3.5 if target > 0.0 else 2.5))
+	var e := _door_open * _door_open * (3.0 - 2.0 * _door_open)
+	_door.rotation.y = -1.75 * e
 
 
 func _ready() -> void:
@@ -166,9 +236,7 @@ func refresh() -> void:
 			add_child(k)
 			kegs[i] = k
 		_label_handle(i, d)
-	if _cooler_label:
-		var n := Game.cans_total()
-		_cooler_label.text = "%d canette%s" % [n, "s" if n > 1 else ""] if n > 0 else "vide"
+	_fill_fridge()
 	for c in _rack.get_children():
 		c.queue_free()
 	# The camping table has no glasses: cans only.
@@ -266,7 +334,7 @@ func take_can(d: String) -> bool:
 	if int(Game.cans[d]) <= 0:
 		Game.cans.erase(d)
 		var m: String = Catalog.DRINKS[d].marque if Catalog.DRINKS.has(d) else d
-		Game.notify("Jean-Mi (habitué)", "Patron, y'a plus de %s dans la glacière !" % m)
+		Game.notify("Jean-Mi (habitué)", "Patron, y'a plus de %s dans le frigo !" % m)
 	refresh()
 	return true
 
@@ -295,6 +363,7 @@ func can_to_take() -> String:
 # ---------------------------------------------------------------- per-frame
 
 func _process(delta: float) -> void:
+	_swing_door(delta)
 	if cans_only:
 		return
 	var running := false
@@ -515,6 +584,8 @@ func point_action(p: BarPoint, actor: Node) -> Dictionary:
 				return {"text": "Fût de %s : encore %d demis" % [mq, int(left)], "job": "hint", "time": 1.0}
 			return {}
 		"glaciere":
+			if actor.get("focus") == p:
+				_door_hold = 0.3
 			var c: Dictionary = actor.carry
 			var n := Game.cans_total()
 			if c.get("kind", "") == "packs":
@@ -522,16 +593,16 @@ func point_action(p: BarPoint, actor: Node) -> Dictionary:
 					return {"text": "Ces packs ne sont pas payés", "job": "hint", "time": 1.0}
 				var cans := Supermarche.packs_in(c) * Catalog.PACK
 				if n >= Game.COOLER_CAP:
-					return {"text": "La glacière est pleine (%d canettes)" % n, "job": "hint", "time": 1.0}
-				return {"text": "Ranger %d canettes dans la glacière (%d/%d)" % [mini(cans, Game.COOLER_CAP - n), n, Game.COOLER_CAP], "job": "ranger", "time": 1.0, "verb": "Rangement"}
+					return {"text": "Le frigo est plein (%d canettes)" % n, "job": "hint", "time": 1.0}
+				return {"text": "Ranger %d canettes dans le frigo (%d/%d)" % [mini(cans, Game.COOLER_CAP - n), n, Game.COOLER_CAP], "job": "ranger", "time": 1.0, "verb": "Rangement"}
 			if c.get("kind", "") == "canette":
-				return {"text": "Remettre la canette de %s dans la glacière" % Catalog.DRINKS[c.drink].marque, "job": "can_back", "time": 0.0}
+				return {"text": "Remettre la canette de %s dans le frigo" % Catalog.DRINKS[c.drink].marque, "job": "can_back", "time": 0.0}
 			if not c.is_empty():
 				return {}
 			if n <= 0:
-				return {"text": "Glacière vide : va acheter des packs au Carrefourre (à gauche en sortant)", "job": "hint", "time": 1.0}
+				return {"text": "Frigo vide : va acheter des packs au Carrefourre (à gauche en sortant)", "job": "hint", "time": 1.0}
 			var cdn := can_to_take()
-			return {"text": "Prendre une %s (%d en glacière)" % [Catalog.DRINKS[cdn].marque, int(Game.cans[cdn])], "job": "canette", "time": 0.0}
+			return {"text": "Prendre une %s (%d au frigo)" % [Catalog.DRINKS[cdn].marque, int(Game.cans[cdn])], "job": "canette", "time": 0.0}
 		"plonge":
 			var dirty := int(actor.carry.get("verres", 0)) if actor.carry.get("kind", "") == "verres" else 0
 			if dirty > 0:

@@ -310,10 +310,10 @@ func _update_hint() -> void:
 	var t := ""
 	match Game.tutorial_step:
 		0: t = "[Z][Q][S][D] pour marcher, la souris pour regarder, [E] pour agir. Rien à boire au bar : sors, va au Carrefourre (à gauche sur le trottoir), prends des packs en rayon et paie à la caisse."
-		1: t = "Rapporte les packs au bar et range-les dans la glacière, au pied de ta table de camping, avec [E]."
+		1: t = "Rapporte les packs au bar et range-les dans le petit frigo, derrière ta table de camping : vise sa porte et [E]."
 		2: t = "Prêt ? Tourne la pancarte « OUVERT » à droite de la porte avec [E]."
-		3: t = "Un client attend devant ta table ? [E] sur la glacière pour prendre une canette de ce qu'il veut, puis [E] sur lui pour le servir."
-		4: t = "Les canettes vides finissent par terre : vise-les et [E] pour ramasser. Quand la glacière se vide, retourne au Carrefourre."
+		3: t = "Un client attend devant ta table ? [E] sur le frigo pour prendre une canette de ce qu'il veut, puis [E] sur lui pour le servir."
+		4: t = "Les canettes vides finissent par terre : vise-les et [E] pour ramasser. Quand le frigo se vide, retourne au Carrefourre."
 		5: t = "[B] pour construire : sols, murs, escaliers. Les colis déballés vont dans la réserve."
 	_postit.text = t
 	_postit.visible = t != "" and not phone_open() and _report == null and not is_instance_valid(minigame)

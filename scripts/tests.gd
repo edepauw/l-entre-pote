@@ -45,6 +45,7 @@ static func run(main: Node, which: String) -> void:
 			"salle": await _salle()
 			"tireuse": await _tireuse()
 			"tables": await _tables()
+			"frigo": await _frigo()
 		if _main.world:
 			_main.teardown()
 			await wait(0.3)
@@ -1431,6 +1432,28 @@ static func _tireuse() -> void:
 	Game.minutes = 22 * 60
 	await wait(1.0)
 	await shot("tireuse_nuit")
+
+
+## The little fridge behind the camping table: the cans on its shelves, its door open while
+## the boss aims at it.
+static func _frigo() -> void:
+	var w := await _new_game(true, true)
+	var ids: Array = Catalog.DRINKS.keys()
+	Game.cans = {ids[0]: 12, ids[1]: 9}
+	var b := Bar.of(w)
+	b.refresh()
+	var fp: Vector3 = b._cooler.global_position
+	var fwd := -b._cooler.global_basis.z
+	eyes(w, fp + fwd * 1.4 + Vector3(0.3, 0, 0), fp + Vector3(0, 0.45, 0))
+	await wait(0.6)
+	await shot("frigo_ferme")
+	b._door_hold = 5.0
+	await wait(1.0)
+	await shot("frigo_ouvert")
+	eyes(w, fp + fwd * 2.2 + Vector3(-1.0, 0.6, 0), fp + Vector3(0, 0.4, 0.4))
+	await wait(0.3)
+	await shot("frigo_table")
+	check(b._cans.get_children().filter(func(c): return c.visible).size() == 21, "21 canettes dans le frigo")
 
 
 ## Tables bring people: the first day's camping table holds three, they order from their
