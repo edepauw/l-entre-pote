@@ -60,7 +60,7 @@ var layout := {}
 var tutorial_step := 0
 ## Cans in the cooler behind the counter, per drink id (bought in packs at the supermarket).
 var cans := {}
-const COOLER_CAP := 48
+const COOLER_CAP := 24
 ## The phone comes later (a reconditioned one, at the supermarket): until then, no orders,
 ## no apps, the boss does his shopping on foot.
 var phone_unlocked := false

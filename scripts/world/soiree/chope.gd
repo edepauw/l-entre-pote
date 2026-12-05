@@ -29,8 +29,8 @@ static var _drink_mats := {}
 var pour := 0.0          # drops owed while it pours out (fractions carried over)
 ## A can, not a glass (Chope.make_can): no beer to see, crushed on the floor when empty.
 var is_can := false
-const CAN_R := 0.039
-const CAN_H := 0.12
+const CAN_R := 0.104
+const CAN_H := 0.32
 static var _can_shape: CylinderShape3D
 
 

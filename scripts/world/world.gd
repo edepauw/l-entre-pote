@@ -338,11 +338,28 @@ func _cut_box(size: Vector3, pos: Vector3, mat: Material) -> void:
 	mi.set_meta("base_y", pos.y - size.y * 0.5)
 
 
+func _ground(size: Vector3, pos: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.collision_layer = Geo.LAYER_WORLD
+	body.position = pos
+	var cs := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	cs.shape = shape
+	body.add_child(cs)
+	add_child(body)
+
+
 func _street() -> void:
 	var walk := Geo.surf("trottoir")
 	Geo.box(nav, Vector3(60, 0.3, 5.6), Vector3(0, -0.15, HALF_Z + 2.5), walk, true)
 	var road := Geo.box(self, Vector3(60, 0.3, 8.0), Vector3(0, -0.27, HALF_Z + 9.3), Geo.surf("asphalte"))
 	road.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Something to walk on over the road and the grass on the sides (the road sits a kerb
+	# lower than the pavement: its floor is level with the pavement, no step to climb back).
+	_ground(Vector3(60, 0.3, 8.4), Vector3(0, -0.15, HALF_Z + 9.3))
+	for side in [-1.0, 1.0]:
+		_ground(Vector3(14, 0.3, 30), Vector3(side * (HALF_X + 7.2), -0.15, 0))
 	Geo.box(self, Vector3(60, 0.25, 0.25), Vector3(0, -0.02, HALF_Z + 5.3), Geo.std(Color(0.7, 0.68, 0.65)))
 	for x in range(-26, 27, 4):
 		var d := Geo.box(self, Vector3(2.0, 0.02, 0.15), Vector3(x, -0.11, HALF_Z + 9.3), Geo.std(Color(0.95, 0.95, 0.9)))

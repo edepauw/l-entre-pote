@@ -395,19 +395,24 @@ func _update_carry_view(delta: float) -> void:
 				cn.rb.collision_layer = 0
 				cn.rb.collision_mask = 0
 				cn.set_drink(str(carry.drink))
-				cn.rb.position = Vector3(0.17, -0.27, -0.55)
+				cn.rb.position = Vector3(0.24, -0.36, -0.7)
 				cn.rb.rotation.y = 0.4
 			"packs":
-				var k := 0
+				var all: Array = []
 				for d: String in carry.get("items", {}):
 					for i in int(carry.items[d]):
-						var m := Supermarche.pack_model(d)
-						# Stacked low on the right: the boss still sees where he goes.
-						m.position = Vector3(0.36, -0.62 + k * 0.11, -0.72)
-						m.scale = Vector3.ONE * 0.8
-						m.rotation.y = -0.35 + 0.08 * (k % 2)
-						_carry_view.add_child(m)
-						k += 1
+						all.append(d)
+				_top_pack = null
+				for k in all.size():
+					# Stacked low on the right: the boss still sees where he goes. The top
+					# one has its cans in it: it opens at the fridge (_open_top_pack).
+					var top: bool = k == all.size() - 1
+					var m := Supermarche.pack_model(all[k], top)
+					m.position = Vector3(0.42, -1.05 + k * 0.35, -1.0)
+					m.rotation.y = -0.3 + 0.06 * (k % 2)
+					_carry_view.add_child(m)
+					if top:
+						_top_pack = m
 			"verres":
 				for i in int(carry.verres):
 					var g := Glass.make(false)
@@ -416,8 +421,30 @@ func _update_carry_view(delta: float) -> void:
 					_carry_view.add_child(g)
 		for mi: MeshInstance3D in _carry_view.find_children("*", "MeshInstance3D", true, false):
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_open_top_pack(delta)
 	var sway := Vector3(sin(_bob) * 0.012, absf(cos(_bob)) * -0.015, 0.0)
 	_carry_view.position = _carry_view.position.lerp(sway, minf(1.0, delta * 8.0))
+
+
+var _top_pack: Node3D
+var _pack_open := 0.0
+
+
+## Aiming at the fridge with packs: the top one opens, its cans ready to go in.
+func _open_top_pack(delta: float) -> void:
+	if not is_instance_valid(_top_pack):
+		_pack_open = 0.0
+		return
+	var want := 1.0 if focus is BarPoint and (focus as BarPoint).kind == "glaciere" else 0.0
+	_pack_open = move_toward(_pack_open, want, delta * 3.0)
+	Supermarche.open_pack(_top_pack, _pack_open)
+
+
+## Where the cans leave from when he puts packs in the fridge: the top pack in his arms.
+func pack_mouth() -> Vector3:
+	if is_instance_valid(_top_pack):
+		return _top_pack.global_position + Vector3(0, Supermarche.PACK_SIZE.y, 0)
+	return camera.global_position + aim_dir() * 0.6 - camera.global_basis.y * 0.3
 
 
 ## Coins fly from a cash box into the boss's pocket with rising marimba notes.

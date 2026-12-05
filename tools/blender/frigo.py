@@ -3,12 +3,12 @@
 # Run (from an empty scene):
 #   blender -b --factory-startup -P tools/blender/frigo.py -- models/bar/frigo.glb
 #
-# - 52 x 90 x 50 cm, origin on the floor under its middle, its door towards Blender +y
+# - 93 x 124 x 55 cm (the 32 cm cans of the potes' big hands), origin on the floor under its middle, its door towards Blender +y
 #   (Godot -z: the boss's side).
 # - "porte": the door alone (black frame, "vitre" glass, chrome handle), its origin on the
 #   hinge (left edge, seen from the front), so the game swings it about y.
-# - Inside: white liner, a light panel at the top ("lumiere"), four levels of 4 x 3 cans
-#   (three wire shelves, "grille", over the bottom), 48 cans: the game puts them there.
+# - Inside: white liner, a light panel at the top ("lumiere"), three levels of 4 x 2 cans
+#   (two wire shelves, "grille", over the bottom), 24 cans: the game puts them there.
 
 import bpy
 import bmesh
@@ -17,7 +17,7 @@ import sys
 from mathutils import Vector, Matrix
 
 OUT = os.path.abspath(sys.argv[sys.argv.index("--") + 1])
-W, H, D = 0.52, 0.90, 0.50
+W, H, D = 0.93, 1.24, 0.55
 WALL = 0.035
 FEET = 0.03
 VENT = 0.06
@@ -132,13 +132,13 @@ box("liner_haut", (iw, dy - WALL, 0.004), (0, cy + WALL * 0.5, iz1 - 0.002), LIN
 # The light panel under the top, at the front.
 box("lumiere", (iw * 0.7, 0.05, 0.01), (0, fy - 0.06, iz1 - 0.008), LIGHT, 0.002, body)
 # Three wire shelves (four levels): rails front and back, wires across.
-LEVEL = (iz1 - iz0 - 0.03) / 4.0
-for k in range(1, 4):
+LEVEL = (iz1 - iz0 - 0.03) / 3.0
+for k in range(1, 3):
     z = iz0 + k * LEVEL
     for y in (by + WALL + 0.02, fy - 0.02):
         cyl("rail", 0.004, iw, (0, y, z), WIRE, "X", body)
-    for j in range(9):
-        x = -iw * 0.5 + 0.02 + j * (iw - 0.04) / 8
+    for j in range(13):
+        x = -iw * 0.5 + 0.02 + j * (iw - 0.04) / 12
         cyl("fil", 0.0025, dy - WALL - 0.03, (x, cy + WALL * 0.5, z), WIRE, "Y", body)
 join(body, "caisse")
 
@@ -152,12 +152,11 @@ box("cadre_h", (W, DOOR_T, F), (0, y_door, H - F * 0.5), BLACK, 0.008, door)
 box("cadre_b", (W, DOOR_T, F), (0, y_door, Z0 + F * 0.5), BLACK, 0.008, door)
 box("cadre_g", (F, DOOR_T, H - Z0), (-W * 0.5 + F * 0.5, y_door, (H + Z0) * 0.5), BLACK, 0.008, door)
 box("cadre_d", (F, DOOR_T, H - Z0), (W * 0.5 - F * 0.5, y_door, (H + Z0) * 0.5), BLACK, 0.008, door)
-box("joint", (W - 2 * F + 0.01, DOOR_T * 0.4, H - Z0 - 2 * F + 0.01), (0, y_door - DOOR_T * 0.2, (H + Z0) * 0.5), RUBBER, 0.0, door)
 glass = box("verre", (W - 2 * F + 0.004, 0.008, H - Z0 - 2 * F + 0.004), (0, y_door, (H + Z0) * 0.5), GLASS, 0.0)
 # The handle on the free side (the hinge on +x, the viewer's left; the handle on -x).
 hxp = -W * 0.5 + F * 0.5
-cyl("poignee", 0.008, 0.32, (hxp, y_door + DOOR_T * 0.5 + 0.03, (H + Z0) * 0.5), CHROME, parts=door)
-for dz in (-0.15, 0.15):
+cyl("poignee", 0.01, 0.45, (hxp, y_door + DOOR_T * 0.5 + 0.03, (H + Z0) * 0.5), CHROME, parts=door)
+for dz in (-0.21, 0.21):
     cyl("patte", 0.006, 0.03, (hxp, y_door + DOOR_T * 0.5 + 0.015, (H + Z0) * 0.5 + dz), CHROME, "Y", door)
 porte = join(door, "porte")
 # The glass apart (its own material, no shadow): a child of the door.

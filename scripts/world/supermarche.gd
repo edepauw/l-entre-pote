@@ -117,28 +117,71 @@ func _shelves() -> void:
 		b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
-## A pack of six cans: a cardboard box in the beer's colour, its label on the front.
-static func pack_model(d: String) -> Node3D:
+## A pack of six cans: a cardboard box printed in the beer's colour, its logo on the front
+## and the sides, the six 32 cm cans standing 3 x 2 inside (Chope's can). Its two top flaps
+## swing on "rabat0"/"rabat1" (open_pack); the cans inside only with `cans` (an opened
+## pack: the shop's shelves don't need 6 cans per box).
+const PACK_SIZE := Vector3(0.65, 0.34, 0.43)
+static var _cardboard: StandardMaterial3D
+
+
+static func pack_model(d: String, cans := false) -> Node3D:
 	var n := Node3D.new()
+	n.name = "Pack"
 	if not _pack_mats.has(d):
 		var col: Color = Catalog.DRINKS[d].get("color", Color(0.8, 0.6, 0.2))
-		_pack_mats[d] = Geo.std(col.darkened(0.35), 0.8)
-	Geo.box(n, Vector3(0.26, 0.13, 0.18), Vector3(0, 0.065, 0), _pack_mats[d])
-	var q := MeshInstance3D.new()
-	var qm := QuadMesh.new()
-	qm.size = Vector2(0.11, 0.11)
-	q.mesh = qm
-	q.material_override = Bar.logo_material(d)
-	q.position = Vector3(0, 0.065, 0.091)
-	n.add_child(q)
+		_pack_mats[d] = Geo.std(col.darkened(0.3), 0.85)
+	if _cardboard == null:
+		_cardboard = Geo.std(Color(0.62, 0.47, 0.3), 0.95)
+	var sx := PACK_SIZE.x
+	var sy := PACK_SIZE.y
+	var sz := PACK_SIZE.z
+	var t := 0.006
+	# Four printed walls and a bottom, open at the top: the flaps close it.
+	Geo.box(n, Vector3(sx, t, sz), Vector3(0, t * 0.5, 0), _cardboard)
 	for side in [-1.0, 1.0]:
-		var q2 := MeshInstance3D.new()
-		q2.mesh = qm
-		q2.material_override = q.material_override
-		q2.position = Vector3(side * 0.131, 0.065, 0)
-		q2.rotation.y = side * PI * 0.5
-		n.add_child(q2)
+		Geo.box(n, Vector3(sx, sy, t), Vector3(0, sy * 0.5, side * (sz - t) * 0.5), _pack_mats[d])
+		Geo.box(n, Vector3(t, sy, sz - 2 * t), Vector3(side * (sx - t) * 0.5, sy * 0.5, 0), _pack_mats[d])
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.26, 0.26)
+	for k in 4:
+		var q := MeshInstance3D.new()
+		q.mesh = qm
+		q.material_override = Bar.logo_material(d)
+		var ang := k * PI * 0.5
+		var r := (sz if k % 2 == 0 else sx) * 0.5 + 0.002
+		q.position = Vector3(sin(ang) * r, sy * 0.5, cos(ang) * r)
+		q.rotation.y = ang
+		n.add_child(q)
+	# The flaps, hinged on the long edges, meeting in the middle.
+	for k in 2:
+		var side := -1.0 if k == 0 else 1.0
+		var hinge := Node3D.new()
+		hinge.name = "rabat%d" % k
+		hinge.position = Vector3(0, sy, side * sz * 0.5)
+		n.add_child(hinge)
+		Geo.box(hinge, Vector3(sx - 0.004, t, sz * 0.5), Vector3(0, 0, -side * sz * 0.25), _pack_mats[d])
+		Geo.box(hinge, Vector3(sx - 0.03, 0.001, sz * 0.5 - 0.02), Vector3(0, -t * 0.5 - 0.001, -side * sz * 0.25), _cardboard)
+	if cans:
+		var inside := Node3D.new()
+		inside.name = "Canettes"
+		n.add_child(inside)
+		for k in 6:
+			var c := Props.blend("bar/canette")
+			c.position = Vector3(-0.212 + (k % 3) * 0.212, Chope.CAN_H * 0.5 + t, -0.106 + (k / 3) * 0.212)
+			c.rotation.y = k * 1.3
+			Bar.label_keg(c, d)
+			inside.add_child(c)
 	return n
+
+
+## Opens a pack's flaps by `f` (0 shut, 1 wide open).
+static func open_pack(pack: Node3D, f: float) -> void:
+	var e := f * f * (3.0 - 2.0 * f)
+	for k in 2:
+		var h := pack.get_node_or_null("rabat%d" % k) as Node3D
+		if h:
+			h.rotation.x = (1.0 if k == 0 else -1.0) * -2.3 * e
 
 
 ## The till by the door, and the cashier behind it.
@@ -225,9 +268,9 @@ class Rayon extends Node3D:
 		if out:
 			return
 		for lv in 3:
-			for k in 2:
+			for k in 1:
 				var m := Supermarche.pack_model(drink)
-				m.position = Vector3(-0.17 + k * 0.34 - 0.0, 0.135 + lv * 0.45, -0.3)
+				m.position = Vector3(0.0, 0.135 + lv * 0.45, -0.3)
 				add_child(m)
 				_packs.append(m)
 

@@ -120,7 +120,7 @@ func setup(model: Node3D) -> void:
 
 ## The boss's little fridge (models/bar/frigo.glb, tools/blender/frigo.py): a glass door that
 ## swings open while he aims at it, and the cans themselves on its shelves, one for one with
-## Game.cans (4 levels of 4 x 3, Game.COOLER_CAP).
+## Game.cans (3 levels of 4 x 2, Game.COOLER_CAP).
 func _build_cooler(at: Vector3) -> void:
 	_cooler = Node3D.new()
 	_cooler.position = at
@@ -129,17 +129,17 @@ func _build_cooler(at: Vector3) -> void:
 	_cooler.add_child(model)
 	_door = model.find_child("porte", true, false) as Node3D
 	var lamp := OmniLight3D.new()
-	lamp.position = Vector3(0, 0.72, 0.0)
+	lamp.position = Vector3(0, 1.0, 0.0)
 	lamp.light_color = Color(0.85, 0.93, 1.0)
 	lamp.light_energy = 0.7
-	lamp.omni_range = 0.75
+	lamp.omni_range = 1.1
 	_cooler.add_child(lamp)
 	_cans = Node3D.new()
 	_cooler.add_child(_cans)
 	_cooler_point = BarPoint.new()
 	_cooler_point.bar = self
 	_cooler_point.kind = "glaciere"
-	_cooler_point.position = at + Vector3(0, 0.55, -0.27)
+	_cooler_point.position = at + Vector3(0, 0.7, -0.33)
 	add_child(_cooler_point)
 
 
@@ -149,49 +149,116 @@ var _door_open := 0.0
 var _cans: Node3D
 var _cooler_point: BarPoint
 var _can_shown: Array = []      # drink id per slot ("" empty)
-const FRIDGE_LEVEL := 0.1775
+var _fly_from = null            # set by "ranger": the next refresh flies the new cans in
+const FRIDGE_LEVEL := 0.35
 const FRIDGE_FLOOR := 0.125
 
 
 ## Where can slot k stands in the fridge: the top level first, the front row first.
 static func _can_slot(k: int) -> Vector3:
-	var level := 3 - k / 12
-	var row := (k % 12) / 4
+	var level := 2 - k / 8
+	var row := (k % 8) / 4
 	var col := k % 4
-	return Vector3(-0.156 + col * 0.104, FRIDGE_FLOOR + level * FRIDGE_LEVEL + 0.004 + 0.08, -0.15 + row * 0.105)
+	return Vector3(-0.312 + col * 0.208, FRIDGE_FLOOR + level * FRIDGE_LEVEL + 0.004 + Chope.CAN_H * 0.5, -0.115 + row * 0.23)
 
 
-## The cans on the shelves, as many and as many of each as Game.cans.
-func _fill_fridge() -> void:
+## The cans on the shelves, as many and as many of each as Game.cans. Each can keeps its
+## place: a can taken goes from the front of its beer's cans, new ones take the first free
+## places (top shelf, front row first). From `fly_from` (a pack he opens), the new ones fly
+## there one after the other and show when they land.
+func _fill_fridge(fly_from = null) -> void:
 	if _cans == null:
 		return
-	var want: Array = []
+	while _can_shown.size() < Game.COOLER_CAP:
+		_can_shown.append("")
+	var have := {}
+	for d in _can_shown:
+		if d != "":
+			have[d] = int(have.get(d, 0)) + 1
+	# Too many of a beer: the front ones go (the boss takes from the front).
+	for d in have.keys():
+		var extra: int = int(have[d]) - int(Game.cans.get(d, 0))
+		for k in _can_shown.size():
+			if extra <= 0:
+				break
+			if _can_shown[k] == d:
+				_set_slot(k, "")
+				extra -= 1
 	var ids: Array = Game.cans.keys()
 	ids.sort()
+	var wait := 0.0
 	for d in ids:
-		for i in int(Game.cans[d]):
-			if want.size() < Game.COOLER_CAP:
-				want.append(d)
-	while _can_shown.size() < Game.COOLER_CAP:
-		_can_shown.append(null)
-	for k in Game.COOLER_CAP:
-		var d: String = want[k] if k < want.size() else ""
-		if _can_shown[k] is String and _can_shown[k] == d:
+		var missing: int = int(Game.cans[d]) - int(have.get(d, 0))
+		for k in _can_shown.size():
+			if missing <= 0:
+				break
+			if _can_shown[k] == "":
+				_set_slot(k, d)
+				if fly_from is Vector3:
+					var c := _cans.get_node("c%d" % k) as Node3D
+					c.visible = false
+					_flying.append({"slot": k, "from": fly_from, "t": -wait})
+					wait += 0.06
+				missing -= 1
+
+
+func _set_slot(k: int, d: String) -> void:
+	_can_shown[k] = d
+	var c := _cans.get_node_or_null("c%d" % k) as Node3D
+	if d == "":
+		if c:
+			c.visible = false
+		return
+	if c == null:
+		c = Props.blend("bar/canette")
+		c.name = "c%d" % k
+		c.position = _can_slot(k)
+		c.rotation.y = randf() * TAU
+		_cans.add_child(c)
+	c.visible = true
+	label_keg(c, d)
+
+
+var _flying: Array = []     # {slot, from, t}: cans on their way from a pack to the shelf
+var _fliers := {}           # slot -> the flying copy
+
+
+## The cans from the pack to their place: an arc through the open door, a click as each lands.
+func _fly_cans(delta: float) -> void:
+	if _flying.is_empty():
+		return
+	_door_hold = 0.4
+	var keep: Array = []
+	for f in _flying:
+		var k: int = f.slot
+		f.t += delta * 2.2
+		if f.t < 0.0:
+			keep.append(f)
 			continue
-		_can_shown[k] = d
-		var c := _cans.get_node_or_null("c%d" % k) as Node3D
-		if d == "":
-			if c:
-				c.visible = false
-			continue
-		if c == null:
-			c = Props.blend("bar/canette")
-			c.name = "c%d" % k
-			c.position = _can_slot(k)
-			c.rotation.y = randf() * TAU
-			_cans.add_child(c)
-		c.visible = true
-		label_keg(c, d)
+		var shelf := _cans.get_node("c%d" % k) as Node3D
+		if not _fliers.has(k):
+			var fl := Props.blend("bar/canette")
+			label_keg(fl, _can_shown[k])
+			add_child(fl)
+			_fliers[k] = fl
+		var fl: Node3D = _fliers[k]
+		var t := minf(1.0, f.t)
+		var from: Vector3 = f.from
+		var to := shelf.global_position
+		# Out through the door's middle: up, then in.
+		var door := _cooler.global_transform * Vector3(0, 0.7, -0.6)
+		var mid := (from + door) * 0.5 + Vector3(0, 0.25, 0)
+		var p := from.lerp(mid, t).lerp(mid.lerp(door, t), t)
+		fl.global_position = p.lerp(to, t * t)
+		fl.rotation = Vector3(0, t * 6.0, (1.0 - t) * 1.2)
+		if t >= 1.0:
+			fl.queue_free()
+			_fliers.erase(k)
+			shelf.visible = _can_shown[k] != ""
+			Sfx.play_at("click", to, 1.6 + randf() * 0.4, -14.0)
+		else:
+			keep.append(f)
+	_flying = keep
 
 
 ## The door: open while the boss aims at the fridge, shut a moment after.
@@ -236,7 +303,8 @@ func refresh() -> void:
 			add_child(k)
 			kegs[i] = k
 		_label_handle(i, d)
-	_fill_fridge()
+	_fill_fridge(_fly_from)
+	_fly_from = null
 	for c in _rack.get_children():
 		c.queue_free()
 	# The camping table has no glasses: cans only.
@@ -364,6 +432,7 @@ func can_to_take() -> String:
 
 func _process(delta: float) -> void:
 	_swing_door(delta)
+	_fly_cans(delta)
 	if cans_only:
 		return
 	var running := false
@@ -643,6 +712,8 @@ func point_done(p: BarPoint, actor: Node, a: Dictionary) -> void:
 				items[dk] = int(items[dk]) - int(ceil(float(put) / Catalog.PACK))
 				if int(items[dk]) <= 0:
 					items.erase(dk)
+			# The cans fly from the pack he opened (before the pack leaves his arms).
+			_fly_from = actor.pack_mouth() if actor.has_method("pack_mouth") else p.global_position
 			actor.carry = {"kind": "packs", "items": items, "due": {}} if not items.is_empty() else {}
 			Sfx.play_at("thud", p.global_position, 1.8, -8.0)
 			refresh()

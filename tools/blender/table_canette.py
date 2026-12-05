@@ -8,7 +8,7 @@
 # - The table: 90 cm high (the potes are big), its top a light wood laminate
 #   (models/bar/table_camping_bois.png, laid flat from above), its folding legs (curves,
 #   turned into meshes) brushed aluminium, rubber feet. Origin on the floor under its middle.
-# - The can: 16 cm (big hands), aluminium body, lid and tab; "MARQUE" gets the material "bande", which
+# - The can: 32 cm (big hands), aluminium body, lid and tab; "MARQUE" gets the material "bande", which
 #   the game swaps for the beer's label band (Bar.label_keg, as on the kegs). Origin at its
 #   middle (the hand holds it there).
 
@@ -22,7 +22,7 @@ from mathutils import Vector, Matrix
 args = sys.argv[sys.argv.index("--") + 1:]
 KIND, OUT = args[0], os.path.abspath(args[1])
 TABLE_H = 0.9         # the boss's table, at the potes' scale (they are big)
-CAN_H = 0.16          # a can in a pote's big hand
+CAN_H = 0.32          # a can in a pote's big hand (they are big)
 ROOT = os.path.abspath(os.path.join(os.path.dirname(bpy.data.filepath), "..", "..", ".."))
 
 

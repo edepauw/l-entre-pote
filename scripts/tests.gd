@@ -46,6 +46,7 @@ static func run(main: Node, which: String) -> void:
 			"tireuse": await _tireuse()
 			"tables": await _tables()
 			"frigo": await _frigo()
+			"route": await _route()
 		if _main.world:
 			_main.teardown()
 			await wait(0.3)
@@ -1434,6 +1435,15 @@ static func _tireuse() -> void:
 	await shot("tireuse_nuit")
 
 
+## The road holds him up (it had no floor: he fell through).
+static func _route() -> void:
+	var w := await _new_game(true, true)
+	for z in [World.HALF_Z + 7.0, World.HALF_Z + 11.0]:
+		eyes(w, Vector3(2.0, 0.5, z), Vector3(2.0, 1.0, z + 3.0))
+		await wait(1.5)
+		check(w.player.global_position.y > -0.3, "debout sur la route à z=%.1f (y=%.2f)" % [z, w.player.global_position.y])
+
+
 ## The little fridge behind the camping table: the cans on its shelves, its door open while
 ## the boss aims at it.
 static func _frigo() -> void:
@@ -1454,6 +1464,23 @@ static func _frigo() -> void:
 	await wait(0.3)
 	await shot("frigo_table")
 	check(b._cans.get_children().filter(func(c): return c.visible).size() == 21, "21 canettes dans le frigo")
+	# Two packs in his arms at the fridge: the top one opens, its cans fly to the shelves.
+	Game.cans = {ids[0]: 6}
+	b.refresh()
+	b._door_hold = 0.0
+	await wait(1.0)
+	w.player.carry = {"kind": "packs", "items": {ids[0]: 1, ids[1]: 1}, "due": {}}
+	eyes(w, fp + fwd * 1.5 + Vector3(0.2, 0, 0), b._cooler_point.global_position)
+	await wait(1.2)
+	await shot("frigo_carton")
+	var a: Dictionary = b._cooler_point.hold_action(w.player)
+	check(a.get("job", "") == "ranger", "ranger les packs (%s)" % a.get("text", ""))
+	b._cooler_point.hold_done(w.player, a)
+	await wait(0.35)
+	await shot("frigo_vol")
+	await wait(1.5)
+	await shot("frigo_range")
+	check(b._cans.get_children().filter(func(c): return c.visible).size() == 18, "18 canettes rangées")
 
 
 ## Tables bring people: the first day's camping table holds three, they order from their
