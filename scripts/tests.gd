@@ -43,6 +43,7 @@ static func run(main: Node, which: String) -> void:
 			"jeux": await _jeux()
 			"besoins": await _besoins()
 			"salle": await _salle()
+			"tireuse": await _tireuse()
 		if _main.world:
 			_main.teardown()
 			await wait(0.3)
@@ -1410,3 +1411,22 @@ static func _staff() -> void:
 		if not is_instance_valid(t) or t.thrown:
 			break
 	check(not is_instance_valid(t) or t.thrown, "Bruno a sorti le fauteur de troubles")
+
+
+## The chrome tower on the zinc, seen by a client and by the boss (pictures only).
+static func _tireuse() -> void:
+	Game.phone_unlocked = true
+	var w := await _new_game()
+	Game.phone_unlocked = true
+	Game.taps = [{"drink": "hein", "left": 30.0}, {"drink": "guin", "left": 30.0}, {"drink": "kro", "left": 30.0}]
+	Bar.of(w).refresh()
+	var c := World.BAR_START + Vector3(-0.3, 0, 0)
+	eyes(w, c + Vector3(0.5, 0, 1.3), c + Vector3(0, 1.35, 0))
+	await wait(1.0)
+	await shot("tireuse_client")
+	eyes(w, c + Vector3(-0.3, 0, -0.9), c + Vector3(0, 1.35, 0))
+	await wait(1.0)
+	await shot("tireuse_patron")
+	Game.minutes = 22 * 60
+	await wait(1.0)
+	await shot("tireuse_nuit")

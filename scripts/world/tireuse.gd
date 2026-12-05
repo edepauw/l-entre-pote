@@ -55,6 +55,7 @@ static func fit(counter_model: Node3D) -> Tireuse:
 	t.name = "Tireuse"
 	t.tower = Props.blend("bar/tireuse")
 	t.add_child(t.tower)
+	t._chrome()
 	counter_model.add_child(t)
 	for i in 3:
 		var m := t.tower.find_child("medaillon%d" % i, true, false) as MeshInstance3D
@@ -72,6 +73,33 @@ static func fit(counter_model: Node3D) -> Tireuse:
 		t._levers.append(t.tower.find_child("levier%d" % i, true, false))
 	t._apply()
 	return t
+
+
+## Chrome only looks like chrome with something to mirror: indoors, the sky it reflects by
+## default is the dark ground under the horizon (the bar came out black). A probe round the
+## counter takes a picture of the room for it, once. And a little less polish: a perfect
+## mirror on a low-poly tube shows every facet.
+func _chrome() -> void:
+	var probe := ReflectionProbe.new()
+	probe.size = Vector3(7.0, 3.6, 7.0)
+	probe.position = Vector3(-0.3, 1.4, 0.0)
+	probe.origin_offset = Vector3(0, 0, 0)
+	probe.box_projection = true
+	probe.interior = true
+	probe.ambient_mode = ReflectionProbe.AMBIENT_ENVIRONMENT
+	probe.update_mode = ReflectionProbe.UPDATE_ONCE
+	probe.max_distance = 20.0
+	add_child(probe)
+	for mi: MeshInstance3D in tower.find_children("*", "MeshInstance3D", true, false):
+		for i in mi.mesh.get_surface_count():
+			var src := mi.mesh.surface_get_material(i) as BaseMaterial3D
+			if src == null or not src.resource_name.begins_with("chrome"):
+				continue
+			var m := src.duplicate() as BaseMaterial3D
+			m.metallic = 1.0
+			m.roughness = 0.16 if src.resource_name == "chrome" else 0.3
+			m.albedo_color = Color(0.92, 0.92, 0.94)
+			mi.set_surface_override_material(i, m)
 
 
 static func _drop(model: Node3D, n: String) -> void:
