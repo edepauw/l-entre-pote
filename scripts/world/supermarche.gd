@@ -50,40 +50,137 @@ func _build() -> void:
 	Geo.box(self, Vector3(w, H, 0.2), Vector3(c.x, H * 0.5, Z0), wall, true)
 	Geo.box(self, Vector3(0.2, H, d), Vector3(X0, H * 0.5, c.z), wall, true)
 	Geo.box(self, Vector3(0.2, H, d), Vector3(X1, H * 0.5, c.z), outside, true)
-	# The front: glass on either side of the sliding door.
-	var left := DOOR_X - DOOR_W * 0.5 - X0
-	var right := X1 - (DOOR_X + DOOR_W * 0.5)
-	Geo.box(self, Vector3(left, H, 0.2), Vector3(X0 + left * 0.5, H * 0.5, Z1), outside, true)
-	Geo.box(self, Vector3(right, H, 0.2), Vector3(X1 - right * 0.5, H * 0.5, Z1), outside, true)
-	Geo.box(self, Vector3(DOOR_W, H - 2.5, 0.2), Vector3(DOOR_X, 2.5 + (H - 2.5) * 0.5, Z1), outside)
-	var glass := Geo.std(Color(0.6, 0.8, 0.95, 0.35), 0.1)
-	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	for x in [X0 + left * 0.5, X1 - right * 0.5]:
-		var win := Geo.box(self, Vector3(minf(left, right) - 1.0, 2.0, 0.24), Vector3(x, 1.4, Z1), glass)
-		win.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	Geo.box(self, Vector3(w + 0.4, 0.25, d + 0.6), Vector3(c.x, H + 0.12, c.z + 0.1), Geo.std(Color(0.4, 0.4, 0.42), 0.9))
-	# The sign: blue band, red and white letters, a parody of a well-known one.
-	Geo.box(self, Vector3(w, 0.9, 0.12), Vector3(c.x, H - 0.55, Z1 + 0.18), Geo.std(Color(0.1, 0.25, 0.65), 0.5))
-	var name_l := Geo.label(self, "CARREFOURRE", Vector3(c.x + 0.6, H - 0.5, Z1 + 0.26), 150, Color(1, 1, 1), 0.0, 12)
-	name_l.outline_modulate = Color(0.85, 0.1, 0.15)
-	name_l.pixel_size = 0.006
-	var logo := Geo.label(self, "◀▶", Vector3(c.x - 3.3, H - 0.5, Z1 + 0.26), 170, Color(0.9, 0.12, 0.15), 0.0, 10)
-	logo.outline_modulate = Color(1, 1, 1)
-	logo.pixel_size = 0.006
-	var sub := Geo.label(self, "MARKET · OUVERT 7J/7 · « On n'est pas chers, on est pas loin »", Vector3(c.x, H - 1.3, Z1 + 0.14), 46, Color(1, 1, 1), 0.0, 8)
-	sub.pixel_size = 0.005
+	Geo.box(self, Vector3(w + 0.4, 0.25, d + 0.6), Vector3(c.x, H + 0.12, c.z + 0.1), Geo.std(Color(0.94, 0.9, 0.81), 0.9))
+	_facade()
 	# Neon tubes.
-	for z in [Z0 + 3.0, Z0 + 8.5]:
-		for x in [X0 + 3.0, X1 - 3.0]:
+	for z: float in [Z0 + 3.0, Z0 + 8.5]:
+		for x: float in [X0 + 3.0, X1 - 3.0]:
 			Geo.box(self, Vector3(1.6, 0.05, 0.12), Vector3(x, H - 0.05, z), Geo.std(Color(1, 1, 1), 0.5, 0.0, Color(1, 1, 1), 2.0))
 			Geo.omni(self, Vector3(x, H - 0.4, z), Color(0.95, 0.97, 1.0), 1.2, 8.0)
 	_shelves()
 	_till()
 	_phone_stand()
-	# A trolley or two by the door.
-	for i in 2:
-		var t := Geo.box(self, Vector3(0.55, 0.5, 0.85), Vector3(X1 - 1.2 - i * 0.25, 0.55, Z1 - 1.3 - i * 0.2), Geo.std(Color(0.7, 0.72, 0.75), 0.3, 0.8))
-		t.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+
+## The front on the pavement: a modern shop front slipped under an old house (two storeys
+## of flats and a mansard roof over the shop), big windows you can see the shelves through,
+## the lit sign, a canopy over the sliding doors, fruit crates outside and the trolleys.
+func _facade() -> void:
+	var r := Rue.new(world, self, 31)
+	var alu := Geo.std(Color(0.2, 0.22, 0.26), 0.35, 0.6)
+	var blue := Geo.std(Color(0.08, 0.25, 0.62), 0.4)
+	var left := DOOR_X - DOOR_W * 0.5 - X0
+	var right := X1 - (DOOR_X + DOOR_W * 0.5)
+	var glass := Geo.std(Color(0.7, 0.85, 0.95, 0.18), 0.05).duplicate() as StandardMaterial3D
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	# Front walls: a frame around a big window each side of the door (solid to walk into).
+	r.at(Vector3(0, 0, Z1))
+	for piece in [[X0, X0 + left], [X1 - right, X1]]:
+		var a: float = piece[0]
+		var b: float = piece[1]
+		var cx := (a + b) * 0.5
+		Geo.collider(self, Vector3(b - a, H, 0.2), Vector3(cx, H * 0.5, Z1))
+		r.box(Vector3(b - a, 0.35, 0.22), Vector3(cx, 0.175, 0), alu)
+		r.box(Vector3(b - a, H - 2.75, 0.22), Vector3(cx, 2.75 + (H - 2.75) * 0.5, 0), alu)
+		for x: float in [a + 0.12, b - 0.12]:
+			r.box(Vector3(0.24, 2.4, 0.22), Vector3(x, 1.55, 0), alu)
+		r.box(Vector3(0.08, 2.4, 0.12), Vector3(cx, 1.55, 0), alu)
+		var win := Geo.box(self, Vector3(b - a - 0.24, 2.4, 0.02), Vector3(cx, 1.55, Z1), glass)
+		win.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	r.box(Vector3(DOOR_W, H - 2.5, 0.2), Vector3(DOOR_X, 2.5 + (H - 2.5) * 0.5, 0), alu)
+	Geo.collider(self, Vector3(DOOR_W, H - 2.5, 0.2), Vector3(DOOR_X, 2.5 + (H - 2.5) * 0.5, Z1))
+	# Sliding doors, wide open behind the frame, and the anti-theft gates.
+	for sx: float in [-1.0, 1.0]:
+		r.box(Vector3(0.1, 2.5, 0.24), Vector3(DOOR_X + sx * (DOOR_W * 0.5 - 0.05), 1.25, 0), alu)
+		r.box(Vector3(1.25, 2.4, 0.04), Vector3(DOOR_X + sx * (DOOR_W * 0.5 + 0.55), 1.25, -0.16), alu)
+		r.box(Vector3(0.06, 1.5, 0.45), Vector3(DOOR_X + sx * (DOOR_W * 0.5 - 0.2), 0.75, -0.75), Geo.std(Color(0.85, 0.86, 0.88), 0.3, 0.4))
+	# Posters stuck on the windows.
+	var posters := [
+		[X0 + 1.3, 1.75, Color(1.0, 0.88, 0.2), "PROMO !\nLe 2e pack\nau prix\ndu 2e", Color(0.85, 0.1, 0.12)],
+		[X0 + 3.1, 2.05, Color(0.9, 0.12, 0.15), "-30 %\nsur les\nchips", Color(1, 1, 1)],
+		[X1 - 1.4, 1.9, Color(0.1, 0.25, 0.62), "OUVERT\n7J/7\n8h - 22h", Color(1, 1, 1)],
+	]
+	for pp: Array in posters:
+		r.box(Vector3(0.95, 1.05, 0.01), Vector3(pp[0], pp[1], 0.13), Geo.std(pp[2], 0.8))
+		r.text(pp[3], Vector3(pp[0], pp[1], 0.14), 40, pp[4], Rue.sans(), 0)
+	# The lit sign across the front: logo, name, slogan.
+	var lightbox := Rue.night_glow(Color(0.97, 0.97, 0.96), Color(1, 1, 1), 0.9, world)
+	var cx0 := (X0 + X1) * 0.5
+	r.box(Vector3(X1 - X0 - 0.2, 1.0, 0.3), Vector3(cx0, H - 0.62, 0.26), lightbox)
+	r.box(Vector3(X1 - X0 - 0.1, 0.06, 0.34), Vector3(cx0, H - 0.1, 0.26), alu)
+	r.box(Vector3(X1 - X0 - 0.1, 0.06, 0.34), Vector3(cx0, H - 1.14, 0.26), alu)
+	var red := Geo.std(Color(0.88, 0.1, 0.14), 0.4)
+	var lx := cx0 - 3.6
+	r.wedge(Vector3(0.75, 0.42, 0.06), Vector3(lx - 0.24, H - 0.62, 0.43), red, Basis(Vector3.BACK, PI / 2))
+	r.wedge(Vector3(0.75, 0.42, 0.06), Vector3(lx + 0.24, H - 0.62, 0.43), blue, Basis(Vector3.BACK, -PI / 2))
+	r.text("Carrefourre", Vector3(cx0 + 0.5, H - 0.55, 0.42), 150, Color(0.07, 0.25, 0.65), Rue.sans(), 0)
+	r.text("market", Vector3(cx0 + 3.6, H - 0.92, 0.42), 60, Color(0.25, 0.6, 0.2), Rue.sans(), 0)
+	r.box(Vector3(X1 - X0 - 0.1, 0.3, 0.06), Vector3(cx0, H - 1.32, 0.12), blue)
+	r.text("« On n'est pas chers, on est pas loin »", Vector3(cx0, H - 1.32, 0.16), 44, Color(1, 1, 1), Rue.serif(), 0)
+	# Canopy over the doors.
+	r.box(Vector3(DOOR_W + 1.0, 0.14, 1.4), Vector3(DOOR_X, 2.58, 0.7), alu)
+	r.box(Vector3(DOOR_W + 1.04, 0.1, 0.04), Vector3(DOOR_X, 2.58, 1.41), blue)
+	var spot := Geo.std(Color(1, 1, 0.95), 0.3, 0.0, Color(1, 0.95, 0.85), 2.0)
+	for sx: float in [-0.9, 0.9]:
+		r.cyl(0.08, 0.02, Vector3(DOOR_X + sx, 2.5, 0.8), spot, 10)
+	r.text("ENTRÉE", Vector3(DOOR_X, 2.4, 0.13), 40, Color(1, 1, 1), Rue.sans(), 6, Color(0.08, 0.25, 0.62))
+	_fruit_stall(r, Vector3(X0 + 1.9, 0, 0.62))
+	Geo.collider(self, Vector3(2.4, 1.0, 1.0), Vector3(X0 + 1.9, 0.5, Z1 + 0.62))
+	for i in 3:
+		_trolley(r, Vector3(X1 - 2.6 + i * 0.32, 0, 0.55))
+	Geo.collider(self, Vector3(1.6, 1.0, 0.7), Vector3(X1 - 2.3, 0.5, Z1 + 0.55))
+	r.commit(self)
+	# The flats over the shop, and their front door in the gap to the hangar.
+	r.at(Vector3(X0 - 0.2, 0, Rue.Z_WEST))
+	r.building(-18.3 - (X0 - 0.2), {"gh": H + 0.25, "floors": 2, "body_y": H + 0.25, "depth": Z1 - Z0 + 0.25, "ground": "none",
+		"plaster": Rue.PLASTERS[2], "shutters": Rue.SHUTTERS[3], "balcony": ["balcon", ""], "roof": "mansard", "quoins": true})
+	r.at(Vector3(X1 + 0.1, 0, Rue.Z_WEST))
+	var porch := -18.3 - (X1 + 0.1)
+	r.box(Vector3(porch, H + 0.3, 13.9), Vector3(porch * 0.5, (H + 0.3) * 0.5, -6.95), Rue.plaster(Rue.PLASTERS[2]))
+	r.collide(Vector3(porch, H + 0.3, 13.9), Vector3(porch * 0.5, (H + 0.3) * 0.5, -6.95))
+	r._house_door(porch * 0.5, 1.15, 2.7, Color(0.12, 0.32, 0.22), "12")
+	r.commit(self)
+
+
+func _fruit_stall(r: Rue, p: Vector3) -> void:
+	var wood := Geo.std(Color(0.72, 0.55, 0.35), 0.85)
+	var green := Rue.paint(Color(0.2, 0.45, 0.25))
+	r.box(Vector3(2.3, 0.6, 0.9), p + Vector3(0, 0.3, 0), green)
+	var fruits := [Color(1.0, 0.55, 0.1), Color(0.85, 0.15, 0.12), Color(0.55, 0.8, 0.25), Color(0.98, 0.85, 0.25)]
+	var names := ["Oranges\n2,50 €", "Pommes\n1,99 €", "Poires\n2,20 €", "Citrons\n3 €"]
+	for i in 4:
+		var cx := -0.86 + i * 0.575
+		var tilt := Basis(Vector3.RIGHT, 0.35)
+		var c := p + Vector3(cx, 0.78, 0.05)
+		r.box(Vector3(0.52, 0.16, 0.8), c, wood, tilt)
+		var fm := Geo.std(fruits[i], 0.55)
+		for k in 9:
+			var lp := Vector3(-0.17 + (k % 3) * 0.17, 0.1, -0.25 + (k / 3) * 0.25)
+			r.sphere(0.075, c + tilt * lp, fm, Vector3.ONE, 8, 5)
+		r.box(Vector3(0.32, 0.18, 0.01), p + Vector3(cx, 0.45, 0.46), Geo.std(Color(0.98, 0.97, 0.92), 0.8))
+		r.text(names[i], p + Vector3(cx, 0.45, 0.47), 18, Color(0.1, 0.1, 0.1), Rue.sans(), 0)
+
+
+## A shopping trolley, wire basket on wheels, its handle towards +x.
+func _trolley(r: Rue, p: Vector3) -> void:
+	var chrome := Geo.std(Color(0.82, 0.84, 0.87), 0.25, 0.9)
+	var red := Geo.std(Color(0.85, 0.12, 0.12), 0.5)
+	var bl := Vector3(0.85, 0.42, 0.52)
+	var c := p + Vector3(0, 0.75, 0)
+	for sy: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			r.box(Vector3(bl.x, 0.02, 0.02), c + Vector3(0, sy * bl.y * 0.5, sz * bl.z * 0.5), chrome)
+		for sx: float in [-1.0, 1.0]:
+			r.box(Vector3(0.02, 0.02, bl.z), c + Vector3(sx * bl.x * 0.5, sy * bl.y * 0.5, 0), chrome)
+	for k in 7:
+		var x := -bl.x * 0.5 + k * bl.x / 6.0
+		for sz: float in [-1.0, 1.0]:
+			r.box(Vector3(0.012, bl.y, 0.012), c + Vector3(x, 0, sz * bl.z * 0.5), chrome)
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			r.box(Vector3(0.02, 0.6, 0.02), p + Vector3(sx * 0.35, 0.3, sz * 0.22), chrome)
+			r.cyl(0.05, 0.03, p + Vector3(sx * 0.35, 0.05, sz * 0.22), Geo.std(Color(0.1, 0.1, 0.1), 0.8), 8, Basis(Vector3.RIGHT, PI / 2))
+	r.cyl(0.025, 0.56, c + Vector3(bl.x * 0.5 + 0.12, 0.3, 0), red, 8, Basis(Vector3.RIGHT, PI / 2))
 
 
 ## Shelves along the back wall: one per beer, packs on three levels.
@@ -139,7 +236,7 @@ static func pack_model(d: String, cans := false) -> Node3D:
 	var t := 0.006
 	# Four printed walls and a bottom, open at the top: the flaps close it.
 	Geo.box(n, Vector3(sx, t, sz), Vector3(0, t * 0.5, 0), _cardboard)
-	for side in [-1.0, 1.0]:
+	for side: float in [-1.0, 1.0]:
 		Geo.box(n, Vector3(sx, sy, t), Vector3(0, sy * 0.5, side * (sz - t) * 0.5), _pack_mats[d])
 		Geo.box(n, Vector3(t, sy, sz - 2 * t), Vector3(side * (sx - t) * 0.5, sy * 0.5, 0), _pack_mats[d])
 	var qm := QuadMesh.new()

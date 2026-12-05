@@ -34,6 +34,9 @@ var _lamp_mats: Array[StandardMaterial3D] = []
 var _window_mat: StandardMaterial3D
 var _skylight: StandardMaterial3D
 var _house_win: StandardMaterial3D
+var _night_glow: Array[StandardMaterial3D] = []
+var _rideau: Node3D
+var rue: Rue
 var _bake_pending := false
 var _baking := false
 var _spawn_t := 3.0
@@ -199,9 +202,15 @@ func _hangar() -> void:
 	_cut_box(Vector3(left_w, h, 0.3), Vector3(-HALF_X + left_w * 0.5, h * 0.5, zf), brick)
 	_cut_box(Vector3(right_w, h, 0.3), Vector3(HALF_X - right_w * 0.5, h * 0.5, zf), brick)
 	_cut_box(Vector3(DOOR_W, h - 3.2, 0.3), Vector3(DOOR_X, 3.2 + (h - 3.2) * 0.5, zf), brick)
-	Geo.box(self, Vector3(DOOR_W + 0.3, 0.25, 0.4), Vector3(DOOR_X, 3.25, zf), frame)
-	var rail := Geo.box(self, Vector3(DOOR_W, 0.6, 0.12), Vector3(DOOR_X, 3.0, zf + 0.2), Geo.surf("rideau"))
-	rail.name = "Rideau"
+	# The roller shutter, hidden in the shop front's sign band: half down when closed.
+	_rideau = Node3D.new()
+	_rideau.name = "Rideau"
+	_rideau.position = Vector3(DOOR_X, 3.2, Rue.Z_BAR + 0.06)
+	add_child(_rideau)
+	var slats := Geo.box(_rideau, Vector3(DOOR_W, 1.0, 0.04), Vector3(0, -0.5, 0), Rue.louvres(Color(0.66, 0.68, 0.7)))
+	slats.name = "Lames"
+	Geo.box(_rideau, Vector3(DOOR_W + 0.04, 0.07, 0.07), Vector3(0, -1.0, 0), frame).name = "Barre"
+	_set_rideau(0.0 if Game.is_open else 1.0)
 	# Shop windows on the south wall, glowing at night.
 	for x in [-14.0, 1.0, 8.0, 14.0]:
 		var w := Geo.box(self, Vector3(3.0, 1.8, 0.34), Vector3(x, 1.8, zf), _window_mat)
@@ -265,15 +274,6 @@ func _hangar() -> void:
 	sh.world = self
 	sign_node.add_child(sh)
 	_dressing()
-	# Big neon name above the door, outside.
-	var neon := Geo.label(self, "L'ENTRE-POTES", Vector3(DOOR_X, 4.6, HALF_Z + 0.35), 150, Color(1.0, 0.75, 0.9), 0.0, 18)
-	neon.outline_modulate = Color(1.0, 0.25, 0.6)
-	neon.shaded = false
-	neon.pixel_size = 0.006
-	var sub := Geo.label(self, "BAR · JEUX · LOISIRS", Vector3(DOOR_X, 3.9, HALF_Z + 0.35), 70, Color(0.8, 0.95, 1.0), 0.0, 10)
-	sub.outline_modulate = Color(0.2, 0.6, 1.0)
-	sub.pixel_size = 0.005
-	sub.shaded = false
 
 
 ## Small things on the walls that make the hangar feel used: lamps, extinguishers,
@@ -353,46 +353,22 @@ func _ground(size: Vector3, pos: Vector3) -> void:
 	add_child(body)
 
 
+## The pavement in front of the hangar (part of the navigation), what holds people up on
+## the road and the grass, then the street itself (rue.gd): fronts, houses, trees, lamps.
 func _street() -> void:
-	var walk := Geo.surf("trottoir")
-	Geo.box(nav, Vector3(60, 0.3, 5.6), Vector3(0, -0.15, HALF_Z + 2.5), walk, true)
-	var road := Geo.box(self, Vector3(60, 0.3, 8.0), Vector3(0, -0.27, HALF_Z + 9.3), Geo.surf("asphalte"))
-	road.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# Something to walk on over the road and the grass on the sides (the road sits a kerb
-	# lower than the pavement: its floor is level with the pavement, no step to climb back).
-	_ground(Vector3(60, 0.3, 8.4), Vector3(0, -0.15, HALF_Z + 9.3))
+	var len := Rue.END_X * 2.0
+	Geo.box(nav, Vector3(len, 0.3, 5.6), Vector3(0, -0.15, HALF_Z + 2.5), Geo.surf("trottoir"), true)
+	# The road sits a kerb lower than the pavement: its floor is level with the pavement,
+	# no step to climb back.
+	_ground(Vector3(len, 0.3, 8.4), Vector3(0, -0.15, HALF_Z + 9.3))
 	for side in [-1.0, 1.0]:
 		_ground(Vector3(14, 0.3, 30), Vector3(side * (HALF_X + 7.2), -0.15, 0))
-	Geo.box(self, Vector3(60, 0.25, 0.25), Vector3(0, -0.02, HALF_Z + 5.3), Geo.std(Color(0.7, 0.68, 0.65)))
-	for x in range(-26, 27, 4):
-		var d := Geo.box(self, Vector3(2.0, 0.02, 0.15), Vector3(x, -0.11, HALF_Z + 9.3), Geo.std(Color(0.95, 0.95, 0.9)))
-		d.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	Geo.box(nav, Vector3(60, 0.3, 30), Vector3(0, -0.15, -HALF_Z - 15.2), Geo.std(Color(0.35, 0.42, 0.3), 1.0), false)
+	var grass := Geo.std(Color(0.35, 0.42, 0.3), 1.0)
+	Geo.box(nav, Vector3(60, 0.3, 30), Vector3(0, -0.15, -HALF_Z - 15.2), grass, false)
 	for side in [-1.0, 1.0]:
-		Geo.box(self, Vector3(14, 0.3, 30), Vector3(side * (HALF_X + 7.2), -0.15, 0), Geo.std(Color(0.35, 0.42, 0.3), 1.0))
-	for x in [-20.0, -10.0, 4.0, 16.0]:
-		var sl := Props.kenney("deco/reverbere", 1.15)
-		sl.position = Vector3(x, 0, HALF_Z + 4.7)
-		sl.rotation.y = PI
-		add_child(sl)
-		var l := Geo.omni(self, Vector3(x, 4.3, HALF_Z + 4.3), Color(1, 0.8, 0.5), 0.0, 10.0)
-		_lamps.append(l)
-	# Houses across the road, simple and varied.
+		Geo.box(self, Vector3(14, 0.3, 26.7), Vector3(side * (HALF_X + 7.2), -0.15, -1.65), grass)
 	_house_win = Geo.std(Color(0.3, 0.35, 0.4), 0.2, 0.0, Color(1.0, 0.75, 0.4), 0.0).duplicate()
-	var cols := [Color(0.85, 0.75, 0.6), Color(0.7, 0.55, 0.5), Color(0.8, 0.8, 0.72), Color(0.6, 0.65, 0.7), Color(0.9, 0.85, 0.7)]
-	var x := -30.0
-	var i := 0
-	while x < 30.0:
-		var w := _rng.randf_range(5.0, 8.0)
-		var hh := _rng.randf_range(6.0, 11.0)
-		var house := Geo.box(self, Vector3(w - 0.3, hh, 6), Vector3(x + w * 0.5, hh * 0.5, HALF_Z + 17.5), Geo.std(cols[i % cols.size()], 0.9))
-		house.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		for fy in range(1, int(hh / 3.0)):
-			for fx in int(w / 2.2):
-				var win := Geo.box(self, Vector3(0.9, 1.2, 0.1), Vector3(x + 1.2 + fx * 2.2, fy * 3.0, HALF_Z + 14.45), _house_win if (fx + fy + i) % 3 != 0 else _window_mat)
-				win.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		x += w
-		i += 1
+	rue = Rue.build(self)
 
 
 # ---------------------------------------------------------------- layout
@@ -539,9 +515,19 @@ func toggle_open() -> void:
 func _refresh_sign() -> void:
 	_sign_label.text = "OUVERT" if Game.is_open else "FERMÉ"
 	_sign_board.material_override = Geo.std(Color(0.15, 0.6, 0.25) if Game.is_open else Color(0.8, 0.15, 0.12))
-	var r := get_node_or_null("Rideau") as Node3D
-	if r:
-		create_tween().tween_property(r, "position:y", 3.0 if Game.is_open else 1.6, 0.6)
+	if _rideau:
+		create_tween().tween_method(_set_rideau, _rideau.get_meta("f", 0.0), 0.0 if Game.is_open else 1.0, 0.6)
+
+
+## The shutter from rolled up (0) to half down (1, its bar 1.25 m below the sign).
+func _set_rideau(f: float) -> void:
+	_rideau.set_meta("f", f)
+	var drop := maxf(f * 1.25, 0.001)
+	var slats := _rideau.get_node("Lames") as Node3D
+	slats.scale.y = drop
+	slats.position.y = -drop * 0.5
+	(_rideau.get_node("Barre") as Node3D).position.y = -drop
+	_rideau.visible = f > 0.01
 
 
 func _process(delta: float) -> void:
@@ -600,6 +586,9 @@ func _update_daylight() -> void:
 	_window_mat.emission_energy_multiplier = lerpf(0.6, 0.35, night)
 	_window_mat.albedo_color = Color(0.7, 0.85, 1.0).lerp(Color(0.05, 0.06, 0.1), night)
 	_house_win.emission_energy_multiplier = night * 1.6
+	for m in _night_glow:
+		var day := float(m.get_meta("day", 0.12))
+		m.emission_energy_multiplier = float(m.get_meta("glow", 1.0)) * (day + (1.0 - day) * night)
 	_skylight.emission_energy_multiplier = lerpf(0.02, 0.6, daylight)
 
 

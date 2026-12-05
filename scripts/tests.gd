@@ -1485,7 +1485,7 @@ static func _rue() -> void:
 	var z := World.HALF_Z
 	var views := [
 		["face", Vector3(dx + 1.0, 1.7, z + 14.5), Vector3(dx, 4.5, z)],
-		["large", Vector3(dx + 16.0, 2.2, z + 13.0), Vector3(dx - 4.0, 3.5, z)],
+		["large", Vector3(dx + 17.0, 2.0, z + 9.5), Vector3(dx - 4.0, 3.5, z)],
 		["devanture", Vector3(dx + 2.5, 1.7, z + 5.5), Vector3(dx - 0.5, 2.6, z)],
 		["supermarche", Vector3(Supermarche.DOOR_X + 2.0, 1.7, z + 7.5), Vector3(Supermarche.DOOR_X, 3.0, Supermarche.Z1)],
 		["enfilade", Vector3(dx + 14.0, 1.7, z + 2.6), Vector3(dx - 20.0, 2.5, z + 1.5)],
@@ -1499,7 +1499,10 @@ static func _rue() -> void:
 		for v in views:
 			cam.global_position = v[1]
 			cam.look_at(v[2], Vector3.UP)
+			var f0 := Engine.get_frames_drawn()
 			await wait(0.5)
+			if v[0] == "large":
+				print("rue %s %dh : %d img/s" % [v[0], int(hour), int((Engine.get_frames_drawn() - f0) / 0.5)])
 			await shot("rue_%s_%dh" % [v[0], int(hour)])
 		eyes(w, Vector3(dx + 0.5, 0.1, z - 5.0), Vector3(dx, 1.6, z + 6.0))
 		await wait(0.6)
