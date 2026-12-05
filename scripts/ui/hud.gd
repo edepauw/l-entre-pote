@@ -278,6 +278,9 @@ func _update_mouse() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	var want := Input.MOUSE_MODE_VISIBLE if wants_free_mouse() else Input.MOUSE_MODE_CAPTURED
+	# Tests run beside the user's own games: never take their mouse.
+	if Tests._main != null:
+		want = Input.MOUSE_MODE_VISIBLE
 	if Input.mouse_mode != want and get_window().has_focus():
 		Input.mouse_mode = want
 
