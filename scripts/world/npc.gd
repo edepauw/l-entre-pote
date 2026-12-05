@@ -266,9 +266,20 @@ func _think(delta: float) -> void:
 			if not _has_dest:
 				go_to(world.entry_point())
 			elif arrived():
+				_claim_seat()
 				state = "choose"
 		"choose":
 			_choose()
+		"go_cmd":
+			# On his way back to his place at the table, to order from there.
+			if not _seat_ok():
+				state = "choose"
+			elif arrived():
+				_look = seat.global_position + Vector3(0, 0.75, 0)
+				state = "commande"
+				_order_drink()
+			elif timer < 0.0:
+				state = "choose"
 		"go":
 			if target == null or not is_instance_valid(target) or target.broken:
 				_drop_target("cassé" if target and is_instance_valid(target) else "")
@@ -285,7 +296,8 @@ func _think(delta: float) -> void:
 			elif timer < 0.0:
 				_drop_target("")
 		"commande":
-			if target == null or not is_instance_valid(target) or target.broken:
+			var at_table := target == null and _seat_ok()
+			if not at_table and (target == null or not is_instance_valid(target) or target.broken):
 				_drop_target("cassé")
 				return
 			if timer <= 0.0:
@@ -510,6 +522,13 @@ func _choose() -> void:
 		timer = randf_range(3.0, 6.0)
 		go_to(world.wander_point(global_position))
 		return
+	if best.id == "comptoir" and _seat_ok():
+		# A drink: he orders from his place at the table, the boss brings it.
+		go_to(seat_spot())
+		_look = seat.global_position + Vector3(0, 0.75, 0)
+		state = "go_cmd"
+		timer = 40.0
+		return
 	target = best
 	slot = best.free_slot()
 	best.reserve(slot, self)
@@ -604,15 +623,23 @@ func receive(g: Dictionary) -> bool:
 	# Pays the beer's price into the till of the counter; a perfect pint earns a tip (double
 	# for a slow one, like the Guignasse).
 	var p := target
+	if p == null or not is_instance_valid(p):
+		# Ordered at his table: he pays into the counter's till all the same.
+		var bar := Bar.of(world)
+		p = bar.counter if bar else null
 	var price := int(Catalog.DRINKS[order].get("prix", 3))
-	var res := p.use_done(1.0, price)
+	var res := "ok"
+	if p:
+		res = p.use_done(1.0, price)
+	else:
+		Game.add_money(price, "Vente · %s" % Catalog.DRINKS[order].marque)
 	if res == "ok":
 		Game.sale(order, price)
 	if drunk >= SERVED_DRUNK:
 		# Serving a man who can hardly stand: the licence will hear of it.
 		Game.tonight.servi_ivre = int(Game.tonight.get("servi_ivre", 0)) + 1
 		Game.incident("servi ivre", display_name)
-	if res == "ok" and q == "parfait":
+	if res == "ok" and q == "parfait" and p:
 		var tip := 2 if float(Catalog.DRINKS[order].get("tirage", 1.0)) >= 1.0 else 4
 		p.cash = mini(p.cash + tip, int(p.data.get("cap", 60)))
 	sat += 9.0 * mood * bonus
@@ -648,6 +675,73 @@ func _start_drinking(g: Dictionary) -> void:
 var _stand_at: Placeable
 
 
+## His place at a table (his seat, standing or not), for the whole visit: tables bring people (World.table_places), he
+## orders from his place and drinks at it. Places are kept on the table (meta "places").
+var seat: Placeable
+var seat_i := -1
+
+
+static func places_of(t: Placeable) -> Array:
+	var n := int(t.data.get("standing", 0))
+	var pl: Array = t.get_meta("places", [])
+	pl.resize(n)
+	for i in n:
+		if pl[i] != null and not is_instance_valid(pl[i]):
+			pl[i] = null
+	t.set_meta("places", pl)
+	return pl
+
+
+func _seat_ok() -> bool:
+	return seat != null and is_instance_valid(seat) and not seat.is_queued_for_deletion()
+
+
+## A free place at a table, the nearest one (none: he does as before, the counter).
+func _claim_seat() -> void:
+	if _seat_ok() or role != "client":
+		return
+	var best: Placeable = null
+	var best_i := -1
+	var best_d := INF
+	for t in world.placed_root.get_children():
+		if not (t is Placeable) or int(t.data.get("standing", 0)) <= 0 or t.is_queued_for_deletion():
+			continue
+		var pl := places_of(t)
+		for i in pl.size():
+			if pl[i] == null:
+				var d := global_position.distance_to(t.global_position) + randf() * 2.0
+				if d < best_d:
+					best_d = d
+					best = t
+					best_i = i
+	if best:
+		var pl := places_of(best)
+		pl[best_i] = self
+		best.set_meta("places", pl)
+		seat = best
+		seat_i = best_i
+
+
+func _release_seat() -> void:
+	if _seat_ok():
+		var pl := places_of(seat)
+		if seat_i < pl.size() and pl[seat_i] == self:
+			pl[seat_i] = null
+			seat.set_meta("places", pl)
+	seat = null
+	seat_i = -1
+
+
+## Where he stands at his table: the places spread round it (an ellipse a little bigger
+## than the top).
+func seat_spot() -> Vector3:
+	var n := maxi(1, int(seat.data.get("standing", 1)))
+	var a := TAU * (float(seat_i) + 0.5) / n
+	var half := Vector2(seat.size.x, seat.size.y) * 0.5 + Vector2(0.4, 0.4)
+	var local := Vector3(cos(a) * half.x, 0, sin(a) * half.y)
+	return world.client_point(seat.global_position + local.rotated(Vector3.UP, seat.rotation.y))
+
+
 func _release_stand() -> void:
 	if _stand_at and is_instance_valid(_stand_at):
 		var users: Array = _stand_at.get_meta("standers", [])
@@ -660,6 +754,11 @@ func _release_stand() -> void:
 ## strolls around.
 func _drink_spot() -> void:
 	_release_stand()
+	if _seat_ok():
+		go_to(seat_spot())
+		_look = seat.global_position + Vector3(0, 0.75, 0)
+		_move_t = 999.0
+		return
 	var tables := []
 	for p in world.placed_root.get_children():
 		if p is Placeable and int(p.data.get("standing", 0)) > 0 and not p.is_queued_for_deletion():
@@ -751,6 +850,7 @@ func _glass_dropped(g: Chope) -> void:
 
 
 func _exit_tree() -> void:
+	_release_seat()
 	if ragdoll and is_instance_valid(ragdoll) and not ragdoll.is_queued_for_deletion():
 		ragdoll.queue_free()
 	if _glass and is_instance_valid(_glass.rb):
@@ -819,6 +919,7 @@ func _grumble(reason: String) -> void:
 func _leave() -> void:
 	_drop_glass()
 	_release_stand()
+	_release_seat()
 	if target and is_instance_valid(target):
 		target.release(self)
 	target = null

@@ -120,6 +120,9 @@ const ITEMS := {
 	"fut_ducul": {"name": "Fût de Ducul", "desc": "30 demis de Ducul. La tueuse : marge maximale, ivre mort en 4 verres. À brancher sous le comptoir.", "kind": "boisson", "price": 110, "level": 6, "drink": "ducul"},
 	"fut_schwep": {"name": "Fût de Schwepètes", "desc": "30 verres de Schwepètes. Le soft : les capitaines de soirée, et ça dessoûle un peu. À brancher sous le comptoir.", "kind": "boisson", "price": 25, "level": 0, "drink": "schwep"},
 	"verres": {"name": "Carton de 6 verres", "desc": "Six verres à bière neufs.", "kind": "boisson", "price": 18, "level": 0, "glasses": 6},
+	# Tables bring people: each place at a table is a client the bar can hold at a time
+	# ("standing": places; clients order from their place, see Npc).
+	"table_camping": {"name": "Table de camping", "desc": "Pliante, un peu bancale, elle a vu des campings meilleurs. Trois places : trois clients de plus dans le bar.", "kind": "deco", "price": 40, "level": 0, "model": "bar/table_camping", "scale": 1.0, "size": Vector2(1.25, 0.8), "ambiance": 0.1, "standing": 3},
 	"mange_debout": {"name": "Mange-debout", "desc": "Table haute pour deux, on y pose son verre.", "kind": "deco", "price": 90, "level": 0, "model": "deco/mange_debout", "scale": 1.0, "size": Vector2(0.8, 0.8), "ambiance": 0.4, "standing": 2},
 	"cartons": {"name": "Pile de cartons", "desc": "Laissée par l'ancien proprio. Moche.", "kind": "deco", "price": 0, "level": 99, "model": "deco/cartons", "scale": 1.0, "size": Vector2(1.9, 1.3), "ambiance": -2.0, "junk": true},
 	"plante": {"name": "Plante en pot", "desc": "Une plante verte.", "kind": "deco", "price": 60, "level": 0, "model": "furniture/pottedPlant", "scale": 2.4, "ambiance": 1.0},

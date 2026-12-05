@@ -29,29 +29,18 @@ static var _drink_mats := {}
 var pour := 0.0          # drops owed while it pours out (fractions carried over)
 ## A can, not a glass (Chope.make_can): no beer to see, crushed on the floor when empty.
 var is_can := false
-const CAN_R := 0.034
-const CAN_H := 0.125
-static var _can_mesh: CylinderMesh
+const CAN_R := 0.039
+const CAN_H := 0.12
 static var _can_shape: CylinderShape3D
-static var _can_mat: StandardMaterial3D
 
 
 ## A can of beer, held like the glass (the hand closes on it a little further out).
 static func make_can(parent: Node) -> Chope:
 	_init_shared()
-	if _can_mesh == null:
-		_can_mesh = CylinderMesh.new()
-		_can_mesh.top_radius = CAN_R * 0.85
-		_can_mesh.bottom_radius = CAN_R
-		_can_mesh.height = CAN_H
-		_can_mesh.radial_segments = 16
+	if _can_shape == null:
 		_can_shape = CylinderShape3D.new()
 		_can_shape.radius = CAN_R
 		_can_shape.height = CAN_H
-		_can_mat = StandardMaterial3D.new()
-		_can_mat.albedo_color = Color(0.82, 0.83, 0.85)
-		_can_mat.metallic = 0.9
-		_can_mat.roughness = 0.3
 	var g := Chope.new()
 	g.is_can = true
 	var rb := RigidBody3D.new()
@@ -61,9 +50,10 @@ static func make_can(parent: Node) -> Chope:
 	var cs := CollisionShape3D.new()
 	cs.shape = _can_shape
 	rb.add_child(cs)
-	var body := MeshInstance3D.new()
-	body.mesh = _can_mesh
-	body.material_override = _can_mat
+	# The can modelled in Blender (tools/blender/table_canette.py): its label band takes the
+	# beer's (set_drink).
+	var body := Props.blend("bar/canette")
+	body.name = "Canette"
 	body.position.x = R - CAN_R
 	rb.add_child(body)
 	# Beer inside, out of sight: set_fill still has something to scale.
@@ -141,20 +131,10 @@ func set_drink(id: String) -> void:
 	if Catalog.DRINKS.has(id) and rb.get_node_or_null("Logo") == null:
 		var lg: Node3D
 		if is_can:
-			lg = Glass.logo_strip(rb, CAN_R + 0.002, 0.0, CAN_H * 0.5, id)
-			lg.position.x = R - CAN_R
-			# The can wears its beer's colour round the label.
-			var col: Color = Catalog.DRINKS[id].get("color", Color(0.8, 0.8, 0.8))
-			var band := MeshInstance3D.new()
-			var bm := CylinderMesh.new()
-			bm.top_radius = CAN_R + 0.001
-			bm.bottom_radius = CAN_R + 0.001
-			bm.height = CAN_H * 0.72
-			bm.radial_segments = 16
-			band.mesh = bm
-			band.material_override = Geo.std(col.darkened(0.2), 0.4, 0.5)
-			band.position.x = R - CAN_R
-			rb.add_child(band)
+			# The can wears its beer's label all round, as the kegs do.
+			Bar.label_keg(rb.get_node("Canette"), id)
+			lg = Node3D.new()
+			rb.add_child(lg)
 		else:
 			lg = Glass.logo_strip(rb, R * 0.93 + 0.003, H * 0.05, H * 0.4, id)
 		lg.name = "Logo"

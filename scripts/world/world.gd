@@ -379,6 +379,7 @@ func _street() -> void:
 
 ## Where the zinc stands on the first day: facing the door, in the small starting room.
 const BAR_START := Vector3(-6.5, 0, 7.7)
+const TABLE_START := Vector3(-3.6, 0, 10.0)
 
 
 ## What the boss finds the first day: Roger's old zinc facing the door, the cooler behind
@@ -386,6 +387,8 @@ const BAR_START := Vector3(-6.5, 0, 7.7)
 func _starter_layout() -> void:
 	structure.rebuild()
 	place_item("comptoir", BAR_START, 0.0, 0)
+	# One camping table: three places, the first clients' (tables bring people).
+	place_item("table_camping", TABLE_START, 0.0, 0)
 
 
 func _load_layout(d: Dictionary) -> void:
@@ -586,11 +589,17 @@ func client_count() -> int:
 	return n
 
 
+## How many clients the bar holds at a time: the places at its tables (tables bring people).
+func table_places() -> int:
+	var n := 0
+	for p in placed_root.get_children():
+		if p is Placeable and not p.is_queued_for_deletion():
+			n += int(p.data.get("standing", 0))
+	return n
+
+
 func _spawn_client() -> void:
-	var slots := 0
-	for p in attractions():
-		slots += p.slot_defs.size()
-	if client_count() >= mini(4 + Game.level * 3, int(slots * 1.4) + 2):
+	if client_count() >= table_places():
 		return
 	var trouble := false
 	var tchance := 0.03 + 0.025 * Game.level + 0.07 * Game.night_progress()

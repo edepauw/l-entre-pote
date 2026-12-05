@@ -44,6 +44,7 @@ static func run(main: Node, which: String) -> void:
 			"besoins": await _besoins()
 			"salle": await _salle()
 			"tireuse": await _tireuse()
+			"tables": await _tables()
 		if _main.world:
 			_main.teardown()
 			await wait(0.3)
@@ -1430,3 +1431,45 @@ static func _tireuse() -> void:
 	Game.minutes = 22 * 60
 	await wait(1.0)
 	await shot("tireuse_nuit")
+
+
+## Tables bring people: the first day's camping table holds three, they order from their
+## place and the boss brings the can there.
+static func _tables() -> void:
+	var w := await _new_game(true, true)
+	check(w.table_places() == 3, "la table de camping fait 3 places (%d)" % w.table_places())
+	Game.cans = {"kro": 12}
+	Game.money = 200
+	Bar.of(w).refresh()
+	Engine.time_scale = 4.0
+	w.toggle_open()
+	var most := 0
+	var n: Npc = null
+	for k in 90:
+		await wait(0.5)
+		most = maxi(most, w.client_count())
+		for c in w.npc_root.get_children():
+			if c is Npc and c.state == "commande" and c.seat != null:
+				n = c
+		if n:
+			break
+	Engine.time_scale = 1.0
+	check(most <= 3, "pas plus de clients que de places (%d au plus)" % most)
+	check(n != null, "un client commande depuis sa place à la table")
+	if n == null:
+		return
+	check(n.target == null and n.global_position.distance_to(n.seat_spot()) < 1.2, "il est à sa place, pas au comptoir (%.1f m)" % n.global_position.distance_to(n.seat_spot()))
+	eyes(w, n.global_position + Vector3(0.4, 0, 1.6), n.global_position + Vector3(0, 1.2, 0))
+	await wait(0.5)
+	await shot("tables_commande")
+	w.player.carry = {"kind": "canette", "drink": n.order}
+	var money := Game.money
+	n.hold_done(w.player, {"job": "give"})
+	await wait(1.5)
+	check(n.state == "boire", "servi à table, il boit (%s)" % n.state)
+	check(w.player.carry.is_empty(), "la canette a quitté la main du patron")
+	await shot("tables_boit")
+	var tl := World.TABLE_START
+	eyes(w, tl + Vector3(1.6, 0, -1.8), tl + Vector3(0, 0.6, 0))
+	await wait(0.6)
+	await shot("tables_vue")
