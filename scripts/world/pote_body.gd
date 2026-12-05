@@ -39,7 +39,7 @@ const TSHIRTS := "res://models/potes/tshirts"
 ## gets one at random, or none (bald, BALD of them), in a colour of HAIR_COLORS; his brows
 ## take the same colour.
 const HAIRCUTS := ["mulet", "crete", "couronne", "banane", "bol", "dreads", "catogan", "emo",
-		"annees80", "moumoute", "pics", "raie"]
+		"annees80", "moumoute", "pics", "raie", "rabat"]
 const BALD := 0.15
 ## Colour, how often (the bright ones are rarer, more so on a sensible cut).
 const HAIR_COLORS := [
