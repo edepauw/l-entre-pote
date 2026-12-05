@@ -77,6 +77,8 @@ func _build() -> void:
 		_coins.position = Vector3(size.x * 0.5 - 0.15, minf(height, 1.2) + 0.02, size.y * 0.5 - 0.1)
 		if id == "comptoir":
 			_coins.position = Vector3(1.2, 1.32, 0.2)
+		elif id == "table_camping":
+			_coins.position = Vector3(0.45, 1.12, -0.05)
 		add_child(_coins)
 	add_to_group("placeable")
 	add_to_group("holdable")

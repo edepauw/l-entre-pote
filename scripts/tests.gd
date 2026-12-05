@@ -1469,7 +1469,7 @@ static func _tables() -> void:
 	check(n.state == "boire", "servi à table, il boit (%s)" % n.state)
 	check(w.player.carry.is_empty(), "la canette a quitté la main du patron")
 	await shot("tables_boit")
-	var tl := World.TABLE_START
+	var tl := World.BAR_START
 	eyes(w, tl + Vector3(1.6, 0, -1.8), tl + Vector3(0, 0.6, 0))
 	await wait(0.6)
 	await shot("tables_vue")

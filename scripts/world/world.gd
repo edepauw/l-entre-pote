@@ -379,16 +379,15 @@ func _street() -> void:
 
 ## Where the zinc stands on the first day: facing the door, in the small starting room.
 const BAR_START := Vector3(-6.5, 0, 7.7)
-const TABLE_START := Vector3(-3.6, 0, 10.0)
 
 
 ## What the boss finds the first day: Roger's old zinc facing the door, the cooler behind
 ## it, nothing to drink. He buys packs at the supermarket next door and serves cans.
 func _starter_layout() -> void:
 	structure.rebuild()
-	place_item("comptoir", BAR_START, 0.0, 0)
-	# One camping table: three places, the first clients' (tables bring people).
-	place_item("table_camping", TABLE_START, 0.0, 0)
+	# The boss's first bar: a camping table (till, cooler of cans, three clients). The zinc
+	# comes later.
+	place_item("table_camping", BAR_START, 0.0, 0)
 
 
 func _load_layout(d: Dictionary) -> void:
@@ -1034,7 +1033,7 @@ func exit_point() -> Vector3:
 ## True behind a counter (the bartender's side), where clients never go.
 func is_behind_bar(pos: Vector3) -> bool:
 	for p in placed_root.get_children():
-		if p is Placeable and p.id == "comptoir":
+		if p is Placeable and p.data.get("bar", false):
 			var l: Vector3 = p.to_local(pos)
 			if l.z < 0.0 and l.z > -1.6 and absf(l.x) < p.size.x * 0.5 + 0.6:
 				return true

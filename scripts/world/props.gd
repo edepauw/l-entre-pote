@@ -82,6 +82,7 @@ static func build(id: String) -> Node3D:
 		var n := Node3D.new()
 		match model.substr(5):
 			"comptoir": _comptoir(n)
+			"table_camping": _table_camping(n)
 			"etagere": _etagere(n)
 			"jukebox": _jukebox(n)
 			"poing": _poing(n)
@@ -196,6 +197,20 @@ static func _comptoir(n: Node3D) -> void:
 		sp.spot_angle = 50.0
 		sp.shadow_enabled = x == 0.0
 		n.add_child(sp)
+
+
+## The boss's first bar: the camping table (tools/blender/table_canette.py), the till on it at
+## his side (-z), the cooler of cans at its foot. Clients stand at the front (+z).
+static func _table_camping(n: Node3D) -> void:
+	n.add_child(blend("bar/table_camping"))
+	var reg := kenney("deco/caisse", 0.8)
+	reg.position = Vector3(0.45, 0.9, -0.22)
+	reg.rotation.y = PI
+	n.add_child(reg)
+	var bar := Bar.new()
+	bar.name = "Bar"
+	n.add_child(bar)
+	bar.setup_table(Vector3(-0.35, 0.0, -0.85))
 
 
 static func _etagere(n: Node3D) -> void:

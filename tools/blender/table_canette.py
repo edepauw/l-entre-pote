@@ -5,10 +5,10 @@
 #   blender -b tools/blender/base/camping_table.blend -P tools/blender/table_canette.py -- table models/bar/table_camping.glb
 #   blender -b tools/blender/base/can.blend -P tools/blender/table_canette.py -- canette models/bar/canette.glb
 #
-# - The table: 72 cm high (camping height), its top a light wood laminate
+# - The table: 90 cm high (the potes are big), its top a light wood laminate
 #   (models/bar/table_camping_bois.png, laid flat from above), its folding legs (curves,
 #   turned into meshes) brushed aluminium, rubber feet. Origin on the floor under its middle.
-# - The can: 12 cm, aluminium body, lid and tab; "MARQUE" gets the material "bande", which
+# - The can: 16 cm (big hands), aluminium body, lid and tab; "MARQUE" gets the material "bande", which
 #   the game swaps for the beer's label band (Bar.label_keg, as on the kegs). Origin at its
 #   middle (the hand holds it there).
 
@@ -21,6 +21,8 @@ from mathutils import Vector, Matrix
 
 args = sys.argv[sys.argv.index("--") + 1:]
 KIND, OUT = args[0], os.path.abspath(args[1])
+TABLE_H = 0.9         # the boss's table, at the potes' scale (they are big)
+CAN_H = 0.16          # a can in a pote's big hand
 ROOT = os.path.abspath(os.path.join(os.path.dirname(bpy.data.filepath), "..", "..", ".."))
 
 
@@ -71,7 +73,7 @@ if KIND == "table":
     bpy.context.view_layer.update()
     parts = meshes()
     lo, hi = world_bounds(parts)
-    s = 0.72 / (hi.z - lo.z)
+    s = TABLE_H / (hi.z - lo.z)
     bake_transforms(parts, Matrix.Scale(s, 4) @ Matrix.Translation(-Vector(((lo.x + hi.x) * 0.5, (lo.y + hi.y) * 0.5, lo.z))))
     wood = mat("bois", (0.8, 0.66, 0.47), 0.0, 0.55, os.path.join(ROOT, "models", "bar", "table_camping_bois.png"))
     alu = mat("alu", (0.82, 0.83, 0.85), 1.0, 0.35)
@@ -99,7 +101,7 @@ if KIND == "table":
 elif KIND == "canette":
     parts = meshes()
     lo, hi = world_bounds(parts)
-    s = 0.12 / (hi.z - lo.z)
+    s = CAN_H / (hi.z - lo.z)
     bake_transforms(parts, Matrix.Scale(s, 4) @ Matrix.Translation(-(lo + hi) * 0.5))
     alu = mat("alu_canette", (0.85, 0.86, 0.88), 1.0, 0.28)
     band = mat("bande", (0.8, 0.2, 0.15), 0.4, 0.35)

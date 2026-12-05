@@ -287,7 +287,7 @@ func _think(delta: float) -> void:
 			if arrived():
 				var sw := target.slot_world(slot)
 				_look = sw[1]
-				if target.id == "comptoir":
+				if target.data.get("bar", false):
 					# At the bar you wait for the boss (or Sophie) to serve you.
 					state = "commande"
 					_order_drink()
@@ -491,7 +491,7 @@ func _choose() -> void:
 		if base <= 0.01:
 			continue
 		var w := base * randf_range(0.6, 1.4) / (1.0 + d / 12.0)
-		if mind == null and visits == 0 and p.id == "comptoir":
+		if mind == null and visits == 0 and p.data.get("bar", false):
 			w *= 3.0
 		if p.is_full():
 			w *= 0.5
@@ -522,7 +522,7 @@ func _choose() -> void:
 		timer = randf_range(3.0, 6.0)
 		go_to(world.wander_point(global_position))
 		return
-	if best.id == "comptoir" and _seat_ok():
+	if best.data.get("bar", false) and _seat_ok():
 		# A drink: he orders from his place at the table, the boss brings it.
 		go_to(seat_spot())
 		_look = seat.global_position + Vector3(0, 0.75, 0)
@@ -735,6 +735,9 @@ func _release_seat() -> void:
 ## Where he stands at his table: the places spread round it (an ellipse a little bigger
 ## than the top).
 func seat_spot() -> Vector3:
+	# At a bar (the boss's table), the places are its clients' side, where they order.
+	if seat.data.get("bar", false) and seat_i < seat.slot_defs.size():
+		return world.client_point(seat.slot_world(seat_i)[0])
 	var n := maxi(1, int(seat.data.get("standing", 1)))
 	var a := TAU * (float(seat_i) + 0.5) / n
 	var half := Vector2(seat.size.x, seat.size.y) * 0.5 + Vector2(0.4, 0.4)
@@ -959,7 +962,7 @@ func _start_trouble() -> void:
 	victim = null
 	target_release()
 	if act == "secoue":
-		var machines := world.attractions().filter(func(p: Placeable) -> bool: return not p.broken and p.id != "comptoir")
+		var machines := world.attractions().filter(func(p: Placeable) -> bool: return not p.broken and not p.data.get("bar", false))
 		if machines.is_empty():
 			act = "bouteille"
 		else:

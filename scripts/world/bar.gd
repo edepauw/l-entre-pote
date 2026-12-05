@@ -31,10 +31,27 @@ var _was_running := false
 
 
 static func of(world: Node) -> Bar:
+	# The zinc when there is one, else the boss's camping table (cans only).
+	var table: Bar = null
 	for p in world.get_tree().get_nodes_in_group("bar"):
 		if p.counter != null and p.is_inside_tree():
-			return p
-	return null
+			if not p.cans_only:
+				return p
+			if table == null:
+				table = p
+	return table
+
+
+## The boss's first bar, before the zinc: a camping table with the till on it and the
+## cooler at its foot (see setup_table). No taps, no kegs, no glasses: cans only.
+var cans_only := false
+
+
+func setup_table(cooler_at: Vector3) -> void:
+	cans_only = true
+	_rack = Node3D.new()
+	add_child(_rack)
+	_build_cooler(cooler_at)
 
 
 ## The drink on tap i ("" with no keg).
@@ -99,8 +116,12 @@ func setup(model: Node3D) -> void:
 	add_child(_rack)
 	# The cooler under the counter, at the other end from the kegs: cans from the
 	# supermarket, before there are kegs and taps.
+	_build_cooler(COOLER)
+
+
+func _build_cooler(at: Vector3) -> void:
 	_cooler = Node3D.new()
-	_cooler.position = COOLER
+	_cooler.position = at
 	add_child(_cooler)
 	Geo.box(_cooler, Vector3(0.62, 0.36, 0.4), Vector3(0, 0.18, 0), Geo.std(Color(0.15, 0.4, 0.75), 0.5))
 	Geo.box(_cooler, Vector3(0.64, 0.06, 0.42), Vector3(0, 0.39, 0), Geo.std(Color(0.95, 0.95, 0.95), 0.4))
@@ -110,7 +131,7 @@ func setup(model: Node3D) -> void:
 	var cp := BarPoint.new()
 	cp.bar = self
 	cp.kind = "glaciere"
-	cp.position = COOLER + Vector3(0, 0.42, -0.05)
+	cp.position = at + Vector3(0, 0.42, -0.05)
 	add_child(cp)
 
 
@@ -130,7 +151,7 @@ func broken() -> bool:
 
 ## Rebuilds kegs under the counter and the glasses on the mat from Game state.
 func refresh() -> void:
-	for i in 3:
+	for i in (0 if cans_only else 3):
 		var d := drink_of(i)
 		var have: bool = d != "" and tap_left(i) >= 0.0
 		if kegs[i] != null and (not have or kegs[i].get_meta("drink", "") != d):
@@ -150,7 +171,8 @@ func refresh() -> void:
 		_cooler_label.text = "%d canette%s" % [n, "s" if n > 1 else ""] if n > 0 else "vide"
 	for c in _rack.get_children():
 		c.queue_free()
-	var n := mini(Game.glasses_clean, 12)
+	# The camping table has no glasses: cans only.
+	var n := 0 if cans_only else mini(Game.glasses_clean, 12)
 	for k in n:
 		var g := Glass.make(false)
 		var row := k / 4
@@ -231,6 +253,8 @@ func keg_left(d: String) -> float:
 
 
 func available(d: String) -> bool:
+	if cans_only:
+		return int(Game.cans.get(d, 0)) > 0
 	return tap_of(d) >= 0 or int(Game.cans.get(d, 0)) > 0
 
 
@@ -271,6 +295,8 @@ func can_to_take() -> String:
 # ---------------------------------------------------------------- per-frame
 
 func _process(delta: float) -> void:
+	if cans_only:
+		return
 	var running := false
 	var running_fill := 0.0
 	for i in 3:
