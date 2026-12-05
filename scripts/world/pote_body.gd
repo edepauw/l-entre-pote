@@ -35,6 +35,19 @@ const LAYER_CHARS := 4
 ## The t-shirts there are (pictures for the shirt's pattern, see tools/blender/tshirt_appliquer.py):
 ## each pote puts one on at random.
 const TSHIRTS := "res://models/potes/tshirts"
+## The haircuts on the model ("cheveux_<name>", see tools/blender/base_cheveux.py): each pote
+## gets one at random, or none (bald, BALD of them), in a colour of HAIR_COLORS; his brows
+## take the same colour.
+const HAIRCUTS := ["mulet", "crete", "couronne", "banane", "bol", "dreads", "catogan", "emo",
+		"annees80", "moumoute", "pics", "raie"]
+const BALD := 0.15
+## Colour, how often (the bright ones are rarer, more so on a sensible cut).
+const HAIR_COLORS := [
+	[Color("1c1714"), 4.0], [Color("3b2416"), 4.0], [Color("6b4426"), 3.0], [Color("c9a15e"), 3.0],
+	[Color("a8481c"), 2.0], [Color("8e8a86"), 1.2], [Color("e4e0d8"), 0.5],
+	[Color("ff4fa3"), 0.5], [Color("2f63e8"), 0.4], [Color("39c94f"), 0.35], [Color("8a3fd1"), 0.35],
+]
+const HAIR_LOUD := ["crete", "pics", "emo", "annees80"]   # bright colours twice as likely
 const SCALE := 2.1
 const ANIM_STRIDE := 0.58
 const ACCEL := 4.0
@@ -70,6 +83,9 @@ static var _shirts: Array[Texture2D] = []
 ## Only these t-shirts (names without .png), empty: all of them (set before the first pote).
 static var shirt_filter: PackedStringArray = []
 static var _shirt_mats := {}            # Texture2D -> the shirt's material with it
+## Only these haircuts ("chauve": none), empty: all of them (set before the first pote).
+static var hair_filter: PackedStringArray = []
+static var _hair_mats := {}             # "<material name> <colour>" -> the material in it
 
 var id := 0                     # also his place in the list the owner passes to tick()
 var drunk := 0.0
@@ -148,6 +164,8 @@ var _dance_style := Vector4.ONE
 var _dance_steps := 0.0
 var _talk_size := 1.0
 var _shirt: Texture2D
+var _hair := ""                 # one of HAIRCUTS, "" bald
+var _hair_color := Color.BLACK
 var _kick := Vector3.ZERO
 var _gesture := ""
 var _gesture_t := 0.0
@@ -186,6 +204,7 @@ static func create(parent: Node3D, at: Vector3, yaw: float, drunk_: float, id_: 
 					_shirts.append(t)
 	if not _shirts.is_empty():
 		p._shirt = _shirts[randi() % _shirts.size()]
+	p._pick_hair()
 	p._think = randf_range(0.0, THINK.y)
 	p._build_fixed()
 	p._build_model()
@@ -295,6 +314,7 @@ func _build_model() -> void:
 				_shirt_mats[_shirt] = m
 			if _shirt_mats[_shirt]:
 				top.material_override = _shirt_mats[_shirt]
+	_wear_hair(inst)
 	for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	anim = ap
@@ -305,6 +325,60 @@ func _build_model() -> void:
 	flop.reeling.connect(func(dir: Vector3) -> void: bal.doom(dir))
 	flop.fell.connect(_fall)
 	_show()
+
+
+## His haircut and its colour, for good (kept through his falls).
+func _pick_hair() -> void:
+	var cuts: Array = HAIRCUTS.duplicate()
+	var bald := BALD
+	if not hair_filter.is_empty():
+		cuts = cuts.filter(func(c: String) -> bool: return hair_filter.has(c))
+		bald = 1.0 if cuts.is_empty() else (BALD if hair_filter.has("chauve") else 0.0)
+	_hair = "" if randf() < bald or cuts.is_empty() else cuts[randi() % cuts.size()]
+	var loud := HAIR_LOUD.has(_hair)
+	var total := 0.0
+	for i in HAIR_COLORS.size():
+		total += _hair_weight(i, loud)
+	var r := randf() * total
+	for i in HAIR_COLORS.size():
+		r -= _hair_weight(i, loud)
+		if r <= 0.0:
+			_hair_color = HAIR_COLORS[i][0]
+			break
+	# A little of his own in it: no two browns quite the same.
+	_hair_color = _hair_color.lightened(randf_range(-0.08, 0.08)) if randf() < 0.5 else _hair_color.darkened(randf_range(0.0, 0.1))
+
+
+static func _hair_weight(i: int, loud: bool) -> float:
+	var w: float = HAIR_COLORS[i][1]
+	return w * 2.0 if loud and i >= 7 else w
+
+
+## Shows his haircut (the others go) in his colour, and his brows in it too.
+func _wear_hair(inst: Node3D) -> void:
+	for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
+		if mi.name.begins_with("cheveux_"):
+			if mi.name != "cheveux_" + _hair:
+				mi.get_parent().remove_child(mi)
+				mi.free()
+				continue
+			_tint(mi, "cheveux")
+		elif mi.name == "yeux":
+			_tint(mi, "brow")
+
+
+## The surfaces of `mi` in the material called `mat_name`, in his hair's colour.
+func _tint(mi: MeshInstance3D, mat_name: String) -> void:
+	for s in mi.mesh.get_surface_count():
+		var m := mi.mesh.surface_get_material(s) as BaseMaterial3D
+		if m == null or m.resource_name != mat_name:
+			continue
+		var key := "%s %s" % [mat_name, _hair_color.to_html(false)]
+		if not _hair_mats.has(key):
+			var c := m.duplicate() as BaseMaterial3D
+			c.albedo_color = _hair_color
+			_hair_mats[key] = c
+		mi.set_surface_override_material(s, _hair_mats[key])
 
 
 # --- for the owner ----------------------------------------------------------------------

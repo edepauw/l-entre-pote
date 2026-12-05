@@ -71,6 +71,8 @@ func _ready() -> void:
 			_perf = true
 		elif a.begins_with("--tshirts="):
 			PoteBody.shirt_filter = a.get_slice("=", 1).split(",")
+		elif a.begins_with("--coupes="):
+			PoteBody.hair_filter = a.get_slice("=", 1).split(",")
 		elif a.begins_with("--suivre="):
 			follow = int(a.get_slice("=", 1))
 	_stage()
