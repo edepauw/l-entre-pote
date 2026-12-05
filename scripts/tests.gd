@@ -47,6 +47,7 @@ static func run(main: Node, which: String) -> void:
 			"tables": await _tables()
 			"frigo": await _frigo()
 			"route": await _route()
+			"poings": await _poings()
 		if _main.world:
 			_main.teardown()
 			await wait(0.3)
@@ -1435,6 +1436,40 @@ static func _tireuse() -> void:
 	await shot("tireuse_nuit")
 
 
+## His fists: seen at rest and with a can, a punch thrown, a troublemaker down at the third.
+static func _poings() -> void:
+	var w := await _new_game(true, true)
+	var tl := World.BAR_START
+	eyes(w, tl + Vector3(0, 0, -2.2), tl + Vector3(0, 0.9, 0))
+	await wait(0.6)
+	await shot("poings_repos")
+	w.player.carry = {"kind": "canette", "drink": Catalog.DRINKS.keys()[0]}
+	await wait(0.6)
+	await shot("poings_canette")
+	w.player.carry = {}
+	var n := Npc.new()
+	w.npc_root.add_child(n)
+	n.setup(w, "rnd_t:77", "Kevin", true)
+	n.global_position = tl + Vector3(2.0, 0.1, -2.2)
+	await wait(1.0)
+	eyes(w, tl + Vector3(0.9, 0, -2.2), n.global_position + Vector3(0, 1.3, 0))
+	await wait(0.3)
+	for k in 3:
+		# He walks on: the boss follows and faces him before each punch.
+		var at: Vector3 = n.global_position
+		var back := (w.player.global_position - at)
+		back.y = 0.0
+		eyes(w, at + back.normalized() * 1.0, at + Vector3(0, 1.3, 0))
+		w.player.hands.punch()
+		await wait(0.12)
+		if k == 0:
+			await shot("poings_coup")
+		await wait(0.45)
+	check(n.ko, "le fauteur de trouble est KO après 3 coups (coups : %d)" % n._punches)
+	await wait(0.5)
+	await shot("poings_ko")
+
+
 ## The road holds him up (it had no floor: he fell through).
 static func _route() -> void:
 	var w := await _new_game(true, true)
@@ -1476,10 +1511,12 @@ static func _frigo() -> void:
 	var a: Dictionary = b._cooler_point.hold_action(w.player)
 	check(a.get("job", "") == "ranger", "ranger les packs (%s)" % a.get("text", ""))
 	b._cooler_point.hold_done(w.player, a)
-	await wait(0.35)
+	await wait(0.6)
 	await shot("frigo_vol")
-	await wait(1.5)
+	check(w.player.carry.get("kind", "") == "packs" and w.player.carry.has("entame"), "le carton ouvert reste en main pendant qu'on le vide")
+	await wait(3.0)
 	await shot("frigo_range")
+	check(w.player.carry.is_empty(), "les deux cartons vidés")
 	check(b._cans.get_children().filter(func(c): return c.visible).size() == 18, "18 canettes rangées")
 
 

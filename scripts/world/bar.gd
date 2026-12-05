@@ -149,7 +149,57 @@ var _door_open := 0.0
 var _cans: Node3D
 var _cooler_point: BarPoint
 var _can_shown: Array = []      # drink id per slot ("" empty)
-var _fly_from = null            # set by "ranger": the next refresh flies the new cans in
+var _fly_from = null            # where the next refresh flies new cans in from (null: they just show)
+var _unpacker: Node             # who is emptying a pack into the fridge ("ranger")
+var _unpack_t := 0.0
+const UNPACK_EVERY := 0.17      # s between two cans out of the pack
+
+
+## The boss empties the pack in his arms into the fridge, one can at a time: each leaves the
+## opened pack (Player.pack_can_pos) and flies to its place. An empty pack goes, the next
+## one opens. He stops when he looks away, walks off, or the fridge is full; an opened pack
+## keeps what is left in it (carry "entame").
+func _unpack_tick(delta: float) -> void:
+	if _unpacker == null:
+		return
+	var a := _unpacker
+	if not is_instance_valid(a) or a.carry_kind() != "packs" or Game.cans_total() >= Game.COOLER_CAP 			or a.global_position.distance_to(_cooler_point.global_position) > 3.0 			or (a.get("focus") != null and a.get("focus") != _cooler_point):
+		_unpacker = null
+		return
+	_unpack_t -= delta
+	if _unpack_t > 0.0:
+		return
+	_unpack_t = UNPACK_EVERY
+	var c: Dictionary = (a.carry as Dictionary).duplicate(true)
+	var items: Dictionary = c.get("items", {})
+	if items.is_empty():
+		a.carry = {}
+		_unpacker = null
+		return
+	var ent: Dictionary = c.get("entame", {})
+	if ent.is_empty():
+		var d: String = items.keys()[items.size() - 1]
+		ent = {"drink": d, "left": Catalog.PACK}
+	var d: String = ent.drink
+	var from: Vector3 = a.pack_can_pos(Catalog.PACK - int(ent.left)) if a.has_method("pack_can_pos") else _cooler_point.global_position
+	ent.left = int(ent.left) - 1
+	Game.cans[d] = int(Game.cans.get(d, 0)) + 1
+	_fill_fridge(from)
+	Sfx.play_at("click", from, 1.2 + randf() * 0.3, -16.0)
+	if int(ent.left) <= 0:
+		items[d] = int(items.get(d, 1)) - 1
+		if int(items[d]) <= 0:
+			items.erase(d)
+		c.erase("entame")
+		Sfx.play_at("thud", from, 1.8, -12.0)
+	else:
+		c["entame"] = ent
+	c["items"] = items
+	a.carry = c if not items.is_empty() else {}
+	if items.is_empty():
+		_unpacker = null
+	if Game.tutorial_step == 1:
+		Game.tutorial_step = 2
 const FRIDGE_LEVEL := 0.35
 const FRIDGE_FLOOR := 0.125
 
@@ -432,6 +482,7 @@ func can_to_take() -> String:
 
 func _process(delta: float) -> void:
 	_swing_door(delta)
+	_unpack_tick(delta)
 	_fly_cans(delta)
 	if cans_only:
 		return
@@ -660,10 +711,12 @@ func point_action(p: BarPoint, actor: Node) -> Dictionary:
 			if c.get("kind", "") == "packs":
 				if not (c.get("due", {}) as Dictionary).is_empty():
 					return {"text": "Ces packs ne sont pas payés", "job": "hint", "time": 1.0}
-				var cans := Supermarche.packs_in(c) * Catalog.PACK
+				var cans := Supermarche.cans_in(c)
 				if n >= Game.COOLER_CAP:
 					return {"text": "Le frigo est plein (%d canettes)" % n, "job": "hint", "time": 1.0}
-				return {"text": "Ranger %d canettes dans le frigo (%d/%d)" % [mini(cans, Game.COOLER_CAP - n), n, Game.COOLER_CAP], "job": "ranger", "time": 1.0, "verb": "Rangement"}
+				if _unpacker == actor:
+					return {"text": "Rangement… (%d/%d)" % [n, Game.COOLER_CAP], "job": "hint", "time": 1.0}
+				return {"text": "Ranger %d canettes dans le frigo (%d/%d)" % [mini(cans, Game.COOLER_CAP - n), n, Game.COOLER_CAP], "job": "ranger", "time": 0.0}
 			if c.get("kind", "") == "canette":
 				return {"text": "Remettre la canette de %s dans le frigo" % Catalog.DRINKS[c.drink].marque, "job": "can_back", "time": 0.0}
 			if not c.is_empty():
@@ -700,25 +753,9 @@ func point_done(p: BarPoint, actor: Node, a: Dictionary) -> void:
 			Sfx.play_at("thud", p.global_position, 1.4, -6.0)
 			refresh()
 		"ranger":
-			var c: Dictionary = actor.carry
-			var room := Game.COOLER_CAP - Game.cans_total()
-			var items: Dictionary = c.get("items", {})
-			for dk in items.keys():
-				var put := mini(int(items[dk]) * Catalog.PACK, room)
-				if put <= 0:
-					continue
-				Game.cans[dk] = int(Game.cans.get(dk, 0)) + put
-				room -= put
-				items[dk] = int(items[dk]) - int(ceil(float(put) / Catalog.PACK))
-				if int(items[dk]) <= 0:
-					items.erase(dk)
-			# The cans fly from the pack he opened (before the pack leaves his arms).
-			_fly_from = actor.pack_mouth() if actor.has_method("pack_mouth") else p.global_position
-			actor.carry = {"kind": "packs", "items": items, "due": {}} if not items.is_empty() else {}
-			Sfx.play_at("thud", p.global_position, 1.8, -8.0)
-			refresh()
-			if Game.tutorial_step == 1:
-				Game.tutorial_step = 2
+			# He opens the top pack and the cans go in one by one (_unpack_tick).
+			_unpacker = actor
+			_unpack_t = 0.1
 		"canette":
 			var cd := can_to_take()
 			if cd != "" and (actor.carry as Dictionary).is_empty() and take_can(cd):

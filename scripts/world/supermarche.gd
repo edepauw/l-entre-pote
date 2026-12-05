@@ -227,13 +227,25 @@ func _process(dt: float) -> void:
 			items[d] = int(items.get(d, 0)) - int(due[d])
 			if int(items[d]) <= 0:
 				items.erase(d)
-		p.carry = {"kind": "packs", "items": items, "due": {}} if not items.is_empty() else {}
+		var kept := {"kind": "packs", "items": items, "due": {}}
+		if p.carry.has("entame") and items.has(p.carry.entame.drink):
+			kept["entame"] = p.carry.entame
+		p.carry = kept if not items.is_empty() else {}
 		Sfx.play("blip", 1.6)
 		Sfx.play("blip", 1.9, -2.0)
 		Game.toast.emit("BIP BIP ! Les packs pas payés restent au magasin. La caisse est à gauche de l'entrée.", UiTheme.BAD)
 		if cashier:
 			cashier.say("Monsieur ! La caisse !", Color(1, 0.75, 0.55), 2.0)
 	_was_in = now
+
+
+## The cans in the packs he carries (an opened one counts what is left in it).
+static func cans_in(carry: Dictionary) -> int:
+	var n := packs_in(carry) * Catalog.PACK
+	var ent: Dictionary = carry.get("entame", {})
+	if not ent.is_empty():
+		n -= Catalog.PACK - int(ent.left)
+	return n
 
 
 static func packs_in(carry: Dictionary) -> int:
@@ -293,7 +305,10 @@ class Rayon extends Node3D:
 		var due: Dictionary = c.due
 		items[drink] = int(items.get(drink, 0)) + 1
 		due[drink] = int(due.get(drink, 0)) + 1
-		actor.carry = {"kind": "packs", "items": items, "due": due}
+		var nc := {"kind": "packs", "items": items, "due": due}
+		if c.has("entame"):
+			nc["entame"] = c.entame
+		actor.carry = nc
 		Sfx.play_at("thud", global_position + Vector3(0, 1, 0), 1.6, -10.0)
 
 
@@ -330,7 +345,9 @@ class Caisse extends Node3D:
 			if shop.cashier:
 				shop.cashier.say("Carte refusée…", Color(1, 0.75, 0.55), 2.0)
 			return
-		actor.carry = {"kind": "packs", "items": actor.carry.items, "due": {}}
+		var paid: Dictionary = (actor.carry as Dictionary).duplicate()
+		paid["due"] = {}
+		actor.carry = paid
 		Sfx.play("buy")
 		if shop.cashier:
 			shop.cashier.say(["Bonne soirée !", "Ticket ? Non ? Bon.", "Vous faites une fête ?", "Encore vous !"][randi() % 4], Color(1, 1, 1), 2.0)

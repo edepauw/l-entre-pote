@@ -17,6 +17,7 @@ var focus: Node3D
 var focus_action := {}
 var hold_t := 0.0
 var holding := false
+var hands: Hands
 var yaw := 0.0
 var pitch := 0.0
 var _step_t := 0.0
@@ -60,6 +61,8 @@ func _ready() -> void:
 	camera.current = true
 	_carry_view = Node3D.new()
 	camera.add_child(_carry_view)
+	hands = Hands.new()
+	camera.add_child(hands)
 
 
 func level() -> int:
@@ -136,6 +139,7 @@ func _physics_process(delta: float) -> void:
 	_update_hold(delta, can_move)
 	_update_coins(delta)
 	_update_carry_view(delta)
+	_update_hands(delta, can_move, flat)
 
 
 # ---------------------------------------------------------------- aiming
@@ -367,7 +371,7 @@ func take_dirty_glass() -> bool:
 
 ## Keg on the shoulder or a stack of dirty glasses, bottom of the view, like any held item.
 func _update_carry_view(delta: float) -> void:
-	var key := "%s:%s:%s:%s:%s" % [carry_kind(), carry.get("drink", ""), carry.get("verres", carry.get("full", "")), carry.get("fill", ""), carry.get("items", "")]
+	var key := "%s:%s:%s:%s:%s:%s" % [carry_kind(), carry.get("drink", ""), carry.get("verres", carry.get("full", "")), carry.get("fill", ""), carry.get("items", ""), carry.get("entame", "")]
 	if key != _carry_key:
 		_carry_key = key
 		for c in _carry_view.get_children():
@@ -402,6 +406,11 @@ func _update_carry_view(delta: float) -> void:
 				for d: String in carry.get("items", {}):
 					for i in int(carry.items[d]):
 						all.append(d)
+				# The opened pack on top (Bar._unpack_tick: the last beer's when none is).
+				var ent: Dictionary = carry.get("entame", {})
+				if not ent.is_empty() and all.has(ent.drink):
+					all.erase(ent.drink)
+					all.append(ent.drink)
 				_top_pack = null
 				for k in all.size():
 					# Stacked low on the right: the boss still sees where he goes. The top
@@ -413,6 +422,10 @@ func _update_carry_view(delta: float) -> void:
 					_carry_view.add_child(m)
 					if top:
 						_top_pack = m
+						if not ent.is_empty():
+							var inside := m.get_node("Canettes")
+							for ci in Catalog.PACK - int(ent.left):
+								inside.get_child(ci).visible = false
 			"verres":
 				for i in int(carry.verres):
 					var g := Glass.make(false)
@@ -435,9 +448,18 @@ func _open_top_pack(delta: float) -> void:
 	if not is_instance_valid(_top_pack):
 		_pack_open = 0.0
 		return
-	var want := 1.0 if focus is BarPoint and (focus as BarPoint).kind == "glaciere" else 0.0
+	var want := 1.0 if (focus is BarPoint and (focus as BarPoint).kind == "glaciere") or carry.has("entame") else 0.0
 	_pack_open = move_toward(_pack_open, want, delta * 3.0)
 	Supermarche.open_pack(_top_pack, _pack_open)
+
+
+## Can k of the opened pack in his arms, where it stands (the cans leave it in order).
+func pack_can_pos(k: int) -> Vector3:
+	if is_instance_valid(_top_pack):
+		var inside := _top_pack.get_node_or_null("Canettes")
+		if inside and k < inside.get_child_count():
+			return (inside.get_child(k) as Node3D).global_position
+	return pack_mouth()
 
 
 ## Where the cans leave from when he puts packs in the fridge: the top pack in his arms.
@@ -445,6 +467,38 @@ func pack_mouth() -> Vector3:
 	if is_instance_valid(_top_pack):
 		return _top_pack.global_position + Vector3(0, Supermarche.PACK_SIZE.y, 0)
 	return camera.global_position + aim_dir() * 0.6 - camera.global_basis.y * 0.3
+
+
+## His fists: [clic gauche] punches when his hands are free (Npc.punched for whoever the
+## fist meets).
+func _update_hands(delta: float, can_move: bool, speed: float) -> void:
+	if can_move and not holding and carry_kind() == "" and Input.is_action_just_pressed("click"):
+		if hands.punch():
+			Sfx.play("flutter", randf_range(1.4, 1.7), -14.0)
+	if hands.update(delta, carry_kind(), clampf(speed / 6.0, 0.0, 1.0)):
+		_punch_lands()
+
+
+const PUNCH_REACH := 1.25
+
+
+func _punch_lands() -> void:
+	var fist := camera.global_position + aim_dir() * PUNCH_REACH
+	var best: Npc = null
+	var best_d := 0.75
+	for n in get_tree().get_nodes_in_group("npc"):
+		if not (n is Npc) or n.ko or n.thrown:
+			continue
+		var p: Vector3 = n.global_position
+		var d := Geometry3D.get_closest_point_to_segment(fist, p + Vector3(0, 0.4, 0), p + Vector3(0, 2.1, 0)).distance_to(fist)
+		if d < best_d and camera.global_position.distance_to(p + Vector3(0, 1.3, 0)) < 2.6:
+			best_d = d
+			best = n
+	if best == null:
+		return
+	var dir := aim_dir()
+	dir.y = 0.0
+	best.punched(fist, dir.normalized())
 
 
 ## Coins fly from a cash box into the boss's pocket with rising marimba notes.

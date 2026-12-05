@@ -1141,6 +1141,39 @@ func throw_out() -> void:
 	world.thrown_out(self)
 
 
+var _punches := 0
+
+
+## The boss's fist landed on him at `at`, pushing along `dir`. A troublemaker shows himself
+## and goes down on the third; a client takes it badly, and so does the bar's name.
+func punched(at: Vector3, dir: Vector3) -> void:
+	if ko or thrown:
+		return
+	_punches += 1
+	avatar.flop.hit(at, (dir + Vector3(0, 0.15, 0)) * randf_range(55.0, 80.0))
+	Sfx.play_at("thud", at, randf_range(1.3, 1.6), -2.0)
+	if is_trouble:
+		_reveal()
+		if _punches >= 3:
+			knock_out(dir * 4.0 + Vector3(0, 2.5, 0))
+			say("Pitié !", UiTheme.BAD, 1.5)
+		else:
+			say(["Aïe !", "Hé, doucement !", "Tu vas voir !"][randi() % 3], UiTheme.BAD, 1.2)
+		return
+	if role != "client":
+		say("Hé patron, c'est moi !", Color(1, 0.8, 0.6), 1.5)
+		return
+	sat -= 35.0
+	Game.add_reputation(-1.0)
+	Game.incident("coup de poing", display_name)
+	if _punches >= 3:
+		knock_out(dir * 4.0 + Vector3(0, 2.5, 0))
+		return
+	say(["Mais t'es malade ?!", "Aïe ! Pourquoi ?!", "Je me casse !"][randi() % 3], UiTheme.BAD, 1.5)
+	if _punches >= 2 and state not in ["leave", "depart"]:
+		_leave()
+
+
 # ---------------------------------------------------------------- hold actions
 
 func hold_action(actor: Node) -> Dictionary:

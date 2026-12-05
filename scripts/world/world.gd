@@ -614,15 +614,23 @@ func table_places() -> int:
 	return n
 
 
+var _trouble_day := -1   # the last day a troublemaker came
+
+
 func _spawn_client() -> void:
 	if client_count() >= table_places():
 		return
 	var trouble := false
-	var tchance := 0.03 + 0.025 * Game.level + 0.07 * Game.night_progress()
+	var tchance := 0.08 + 0.025 * Game.level + 0.1 * Game.night_progress()
 	if Game.day == 1:
-		tchance = 0.0 if Game.minutes < 20.5 * 60.0 else 0.12
+		tchance = 0.0 if Game.minutes < 19.5 * 60.0 else 0.25
+	# Every night has at least one: the first client after 20:00 who comes on a night
+	# that had none yet is looking for trouble.
+	if Game.minutes >= 20.0 * 60.0 and _trouble_day != Game.day:
+		tchance = 1.0
 	if _rng.randf() < tchance and get_tree().get_nodes_in_group("npc").filter(func(n: Node) -> bool: return n is Npc and n.is_trouble).size() < 1 + Game.level / 3:
 		trouble = true
+		_trouble_day = Game.day
 	var n := Npc.new()
 	npc_root.add_child(n)
 	var nm: String = (Catalog.TROUBLE_NAMES if trouble else Catalog.CLIENT_NAMES)[_rng.randi() % (Catalog.TROUBLE_NAMES if trouble else Catalog.CLIENT_NAMES).size()]
