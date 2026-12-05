@@ -136,6 +136,16 @@ func _build_cooler(at: Vector3) -> void:
 	_cooler.add_child(lamp)
 	_cans = Node3D.new()
 	_cooler.add_child(_cans)
+	# Solid: he walks round it, not through it.
+	var body := StaticBody3D.new()
+	body.collision_layer = Geo.LAYER_WORLD
+	body.position = Vector3(0, 0.62, 0)
+	var cs := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(0.93, 1.24, 0.55)
+	cs.shape = shape
+	body.add_child(cs)
+	_cooler.add_child(body)
 	_cooler_point = BarPoint.new()
 	_cooler_point.bar = self
 	_cooler_point.kind = "glaciere"

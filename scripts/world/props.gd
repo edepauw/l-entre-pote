@@ -200,7 +200,7 @@ static func _comptoir(n: Node3D) -> void:
 
 
 ## The boss's first bar: the camping table (tools/blender/table_canette.py), the till on it at
-## his side (-z), the cooler of cans at its foot. Clients stand at the front (+z).
+## his side (-z), the little fridge beside it (out of his way). Clients stand at the front (+z).
 static func _table_camping(n: Node3D) -> void:
 	n.add_child(blend("bar/table_camping"))
 	var reg := kenney("deco/caisse", 0.8)
@@ -210,7 +210,7 @@ static func _table_camping(n: Node3D) -> void:
 	var bar := Bar.new()
 	bar.name = "Bar"
 	n.add_child(bar)
-	bar.setup_table(Vector3(-0.35, 0.0, -0.85))
+	bar.setup_table(Vector3(-1.35, 0.0, -0.2))
 
 
 static func _etagere(n: Node3D) -> void:

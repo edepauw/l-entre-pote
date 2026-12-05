@@ -47,7 +47,9 @@ static func run(main: Node, which: String) -> void:
 			"tables": await _tables()
 			"frigo": await _frigo()
 			"route": await _route()
+			"rue": await _rue()
 			"poings": await _poings()
+			"emporter": await _emporter()
 		if _main.world:
 			_main.teardown()
 			await wait(0.3)
@@ -1470,6 +1472,59 @@ static func _poings() -> void:
 	await shot("poings_ko")
 
 
+## The street, from several points of view (for the eye: the façades, the bar's shop front,
+## the supermarket, the street from inside the bar), by day and by night.
+static func _rue() -> void:
+	var w := await _new_game(true, true)
+	var cam := Camera3D.new()
+	cam.fov = 62.0
+	w.add_child(cam)
+	var dx := World.DOOR_X
+	var z := World.HALF_Z
+	var views := [
+		["face", Vector3(dx + 1.0, 1.7, z + 14.5), Vector3(dx, 4.5, z)],
+		["large", Vector3(dx + 16.0, 2.2, z + 13.0), Vector3(dx - 4.0, 3.5, z)],
+		["devanture", Vector3(dx + 2.5, 1.7, z + 5.5), Vector3(dx - 0.5, 2.6, z)],
+		["supermarche", Vector3(Supermarche.DOOR_X + 2.0, 1.7, z + 7.5), Vector3(Supermarche.DOOR_X, 3.0, Supermarche.Z1)],
+		["enfilade", Vector3(dx + 14.0, 1.7, z + 2.6), Vector3(dx - 20.0, 2.5, z + 1.5)],
+		["enfilade_est", Vector3(dx - 8.0, 1.7, z + 3.0), Vector3(dx + 30.0, 2.5, z + 1.5)],
+		["en_face", Vector3(dx, 1.7, z + 3.5), Vector3(dx + 2.0, 4.5, z + 16.0)],
+	]
+	for hour in [17.0, 22.5]:
+		Game.minutes = hour * 60.0
+		await wait(0.4)
+		cam.current = true
+		for v in views:
+			cam.global_position = v[1]
+			cam.look_at(v[2], Vector3.UP)
+			await wait(0.5)
+			await shot("rue_%s_%dh" % [v[0], int(hour)])
+		eyes(w, Vector3(dx + 0.5, 0.1, z - 5.0), Vector3(dx, 1.6, z + 6.0))
+		await wait(0.6)
+		await shot("rue_interieur_%dh" % int(hour))
+
+
+## No place left at a table: the client takes his can at the bar and goes off with it.
+static func _emporter() -> void:
+	var w := await _new_game(true, true)
+	var tl := World.BAR_START
+	var n := Npc.new()
+	w.npc_root.add_child(n)
+	n.setup(w, "rnd:12", "Gégé", false)
+	n.global_position = tl + Vector3(0.5, 0.1, 1.2)
+	await wait(0.5)
+	n.takeaway = true
+	n._start_drinking({"drink": Catalog.DRINKS.keys()[0], "fill": 1.0, "can": true})
+	eyes(w, tl + Vector3(0, 0, -1.0), n.global_position + Vector3(0, 1.3, 0))
+	await wait(0.6)
+	await shot("emporter")
+	check(n.state == "leave" and n._glass != null, "il repart avec sa canette (%s)" % n.state)
+	var dirty := w.get_tree().get_nodes_in_group("dirty_glass").size()
+	n._depart()
+	await wait(0.3)
+	check(w.get_tree().get_nodes_in_group("dirty_glass").size() == dirty, "pas de canette laissée par terre")
+
+
 ## The road holds him up (it had no floor: he fell through).
 static func _route() -> void:
 	var w := await _new_game(true, true)
@@ -1541,7 +1596,7 @@ static func _tables() -> void:
 		if n:
 			break
 	Engine.time_scale = 1.0
-	check(most <= 3, "pas plus de clients que de places (%d au plus)" % most)
+	check(most <= 3 + World.TAKEAWAY, "pas plus de clients que de places + à emporter (%d au plus)" % most)
 	check(n != null, "un client commande depuis sa place à la table")
 	if n == null:
 		return

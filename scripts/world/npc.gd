@@ -267,6 +267,8 @@ func _think(delta: float) -> void:
 				go_to(world.entry_point())
 			elif arrived():
 				_claim_seat()
+				# No place left at a table: he takes a can at the bar and goes.
+				takeaway = role == "client" and not is_trouble and not _seat_ok()
 				state = "choose"
 		"choose":
 			_choose()
@@ -669,6 +671,10 @@ func _start_drinking(g: Dictionary) -> void:
 	_glass.set_fill(float(g.fill))
 	_glass.rb.global_position = avatar.global_position + avatar.global_basis.z * 0.4 + Vector3(0, 1.1, 0)
 	avatar.take(_glass)
+	if takeaway:
+		say(["À emporter, merci !", "J'la bois en route !", "Pas de place, tant pis, salut !"][randi() % 3], Color(1, 1, 1), 1.8)
+		_leave(true)
+		return
 	_drink_spot()
 
 
@@ -919,8 +925,13 @@ func _grumble(reason: String) -> void:
 		say(lines[randi() % lines.size()], Color(1, 0.75, 0.55))
 
 
-func _leave() -> void:
-	_drop_glass()
+## A client with no place at a table (see "arrive"): served at the bar, he leaves with his can.
+var takeaway := false
+
+
+func _leave(keep_glass := false) -> void:
+	if not keep_glass:
+		_drop_glass()
 	_release_stand()
 	_release_seat()
 	if target and is_instance_valid(target):
@@ -933,6 +944,13 @@ func _leave() -> void:
 
 
 func _depart() -> void:
+	# A can taken away goes with him.
+	if _glass and avatar.glass == _glass:
+		avatar.dropped = func(_g: Chope) -> void: pass
+		avatar.let_go()
+		if is_instance_valid(_glass.rb):
+			_glass.rb.queue_free()
+		_glass = null
 	if not is_trouble:
 		Game.add_reputation(clampf((sat - 45.0) / 12.0, -3.0, 4.0))
 		if sat >= 60.0:

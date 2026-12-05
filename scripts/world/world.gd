@@ -614,11 +614,13 @@ func table_places() -> int:
 	return n
 
 
+const TAKEAWAY := 2
 var _trouble_day := -1   # the last day a troublemaker came
 
 
 func _spawn_client() -> void:
-	if client_count() >= table_places():
+	# The tables' places, and a couple more who take a can away (Npc.takeaway).
+	if client_count() >= table_places() + TAKEAWAY:
 		return
 	var trouble := false
 	var tchance := 0.08 + 0.025 * Game.level + 0.1 * Game.night_progress()
