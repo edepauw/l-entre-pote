@@ -16,7 +16,11 @@
 #   or free in the air, so a lock can overhang, fall and flick away from the head;
 # - curls are balls, bunched;
 # - under the locks a thin cap covers the skin between them. It is a grid from a pole down
-#   to the hairline, its last row dives under the skin: the locks' tips hide its edge.
+#   to the hairline, its last row dives under the skin: the locks' tips hide its edge;
+# - and under all that, a filling (Hair.fill): a shell from the head's middle out to just
+#   under the locks, wherever they are within FILL_MAX of the skin. Locks falling by the
+#   temples stand off the head: without it, the room shows through between them and the
+#   skull. Where there is no lock its edge dives under the skin.
 # Nothing goes through the skull: every point of a curve is pushed out of the body.
 # Run it again and it starts over: the old "cheveux_*" go.
 
@@ -31,6 +35,8 @@ from mathutils.bvhtree import BVHTree
 
 C = Vector((0.0, 0.021, 0.713))    # the head's middle (front is -y, up +z)
 UNDER = 0.005                      # the cap's edge, this far under the skin
+FILL_MAX = 0.05                    # the filling reaches locks this far off the skin, no further
+FILL_SUBDIV = 5                    # icosphere subdivisions of the filling
 HEAD = "mixamorig:Head"
 NECK = "mixamorig:Neck"
 UP = Vector((0.0, 0.0, 1.0))
@@ -365,7 +371,70 @@ class Hair:
             for f in v.link_faces:
                 f.smooth = True
 
-    def done(self, mats=(HAIR_MAT,)):
+    def fill(self):
+        """The filling under what is there so far (see the top)."""
+        bm = self.bm
+        hair = BVHTree.FromBMesh(bm)
+        res = bmesh.ops.create_icosphere(bm, subdivisions=FILL_SUBDIV, diameter=1.0)
+        sv = res["verts"]
+        bare = set()
+        dirs, base_r, h = {}, {}, {}
+        for v in sv:
+            d = v.co.normalized()
+            az, el = az_el(d)
+            r = scalp(d) if el > -50.0 else None
+            dirs[v], base_r[v], h[v] = d, (r or 0.1), -UNDER
+            if r is None or (abs(az) < 45.0 and el < 38.0):     # not over the face
+                bare.add(v)
+                continue
+            # The nearest lock round this direction (a small cone: the gaps between locks
+            # are filled too).
+            side = d.orthogonal().normalized()
+            up = d.cross(side)
+            best = None
+            for k in range(7):
+                if k == 0:
+                    dd = d
+                else:
+                    a = 2.0 * math.pi * k / 6.0
+                    dd = (d + (side * math.cos(a) + up * math.sin(a)) * 0.07).normalized()
+                loc, _n, _i, dist = hair.ray_cast(C + dd * (r - 0.01), dd, FILL_MAX + 0.01)
+                if loc is not None:
+                    hh = dist - 0.01
+                    best = hh if best is None else min(best, hh)
+            if best is None:
+                bare.add(v)
+                continue
+            h[v] = max(0.002, best - 0.003)
+        # Smooth heights, so the edge where the filling dives under the skin is a smooth
+        # line, not the grid's steps: never higher than it was (under the locks), never out
+        # of the skin where there is no lock.
+        for _ in range(4):
+            nh = {}
+            for v in sv:
+                nb = [e.other_vert(v) for e in v.link_edges]
+                avg = sum(h[w] for w in nb) / max(1, len(nb))
+                m = 0.5 * h[v] + 0.5 * avg
+                nh[v] = min(-0.0008, m) if v in bare else min(h[v], m)
+            h = nh
+        for v in sv:
+            v.co = C + dirs[v] * (base_r[v] + h[v])
+        bare = {v for v in sv if h[v] < 0.0}
+        for v in sv:
+            w = weights(v.co)
+            for n, x in w.items():
+                if x > 0.0:
+                    v[self.dl][self.groups.index(n)] = x
+        faces = list({f for v in sv for f in v.link_faces})
+        bmesh.ops.delete(bm, geom=[f for f in faces if all(v in bare for v in f.verts)], context="FACES")
+        bmesh.ops.delete(bm, geom=[v for v in sv if v.is_valid and not v.link_faces], context="VERTS")
+        for f in bm.faces:
+            f.smooth = True
+        self.filled = True
+
+    def done(self, mats=(HAIR_MAT,), fill=True):
+        if fill and not getattr(self, "filled", False):
+            self.fill()
         bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces)
         me = bpy.data.meshes.new("cheveux_" + self.name)
         # UVs round the head (Godot wants some to make tangents; nothing is painted on).
@@ -462,6 +531,7 @@ for sx in (1.0, -1.0):                              # the tufts
         r = rnd.uniform(0.03, 0.042)
         c = on(dirv(sx * 96.0, 10.0), 0.03) + Vector((sx * 0.012, 0.0, 0.0))
         hr.ball(push_out(c + Vector((d.x * 0.045, d.y * 0.05, d.z * 0.055)), r * 0.3), r)
+hr.fill()
 top = sp(0, 86, -0.002)                             # and one last hair
 hr.lock([top, top + Vector((0.008, 0.0, 0.03)), top + Vector((0.0, -0.02, 0.052)), top + Vector((-0.006, -0.04, 0.04)),
          top + Vector((0.0, -0.036, 0.022))], 0.009, 0.009, root=1.0, tip=0.8, n=12, segs=6, clear=-1.0)
@@ -597,7 +667,7 @@ for i in range(n):
     pts = [on(polar(P, th, f0 + 46.0 * th / 40.0), h) for th, h in zip((3.0, 13.0, 25.0, 35.0, 41.0), hs)]
     w = 2.0 * math.pi * 0.19 * math.sin(math.radians(36.0)) / n * 1.4
     hr.lock(pts, w, 0.034, root=0.12, bulge=0.72, tip=0.7, n=9, segs=8)
-made.append(hr.done())
+made.append(hr.done(fill=False))                    # the gap under the toupee is the joke
 
 # --- pics: big spikes all over, swept up and back ------------------------------------------
 rnd = random.Random(11)
@@ -642,7 +712,9 @@ rnd = random.Random(13)
 hr = Hair("rabat")
 hr.cap(OWN, top=lambda az: 14.0, t=0.006, cols=30, rows=3, a0=66.0, a1=294.0)
 ring(hr, 64.0, 18.0, OWN, 12, rnd)
-for k in range(4):
+for k in (1, 2, 3, 0):
+    if k == 0:
+        hr.fill()                                   # not up to the loose one
     start = (84.0 + 10.0 * k, 17.0)
     m = mid(58.0 + 22.0 * k)
     pts = over(start, m, [0.003, 0.008, 0.009], 3)
