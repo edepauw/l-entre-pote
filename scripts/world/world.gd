@@ -17,6 +17,7 @@ var hud: Hud
 var player: Player
 var structure: Structure
 var builder: BuildMode
+var chantier: Chantier
 var nav: NavigationRegion3D
 var placed_root: Node3D
 var zone_walls: Node3D
@@ -99,6 +100,8 @@ func build_world(load_save: bool) -> void:
 	builder = BuildMode.new()
 	builder.world = self
 	add_child(builder)
+	chantier = Chantier.new(self)
+	add_child(chantier)
 	_spawn_day_things()
 	Game.parcel_arrived.connect(_on_parcel_arrived)
 	_update_daylight()
@@ -492,6 +495,16 @@ func _on_parcel_arrived(id: String) -> void:
 func _on_unpacked(item_id: String, _at: Vector3, pc: Parcel) -> void:
 	Game.deliveries.erase(item_id)
 	var it := Catalog.item(item_id)
+	if it.get("kind", "") == "chantier":
+		# A box of tiles or a roll of wallpaper: in his arms, to lay (Chantier). Same kind
+		# again goes on the pile.
+		var kind := "carrelage" if it.floor else "papier"
+		var more := Catalog.TILE_M2 if it.floor else int(Catalog.ROLL_M / CELL)
+		var c: Dictionary = player.carry
+		if c.get("kind", "") == kind and c.get("fin", "") == it.fin:
+			more += int(c.get("left", 0))
+		player.carry = {"kind": kind, "fin": it.fin, "left": more}
+		return
 	if it.get("kind", "") == "boisson":
 		if it.has("drink"):
 			player.carry = {"kind": "fut", "drink": it.drink, "full": true}

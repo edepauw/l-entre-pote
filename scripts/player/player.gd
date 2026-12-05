@@ -239,6 +239,15 @@ func _update_focus() -> void:
 			best_s = score
 			best = n
 			best_a = a
+	# A box of tiles or wallpaper in his arms: the floor or the wall he aims at (Chantier).
+	if best == null and carry_kind() in ["carrelage", "papier"] and world.chantier.aim(self):
+		var ca: Dictionary = world.chantier.hold_action(self)
+		if not ca.is_empty():
+			focus = world.chantier
+			focus_action = ca
+			return
+	elif world.chantier:
+		world.chantier.hide_aim()
 	focus = best
 	focus_action = best_a
 
@@ -273,6 +282,9 @@ func _update_hold(delta: float, can_move: bool) -> void:
 		if hold_t >= float(a.time):
 			_complete(a)
 		return
+	# Laying a floor: keep [E] down and sweep the floor, a square metre after the other.
+	if down and not press and focus != null and focus == world.chantier and carry_kind() == "carrelage":
+		press = true
 	if not press or focus == null or not is_instance_valid(focus) or not focus.is_inside_tree():
 		return
 	var act: Dictionary = focus.hold_action(self)
@@ -371,7 +383,7 @@ func take_dirty_glass() -> bool:
 
 ## Keg on the shoulder or a stack of dirty glasses, bottom of the view, like any held item.
 func _update_carry_view(delta: float) -> void:
-	var key := "%s:%s:%s:%s:%s:%s" % [carry_kind(), carry.get("drink", ""), carry.get("verres", carry.get("full", "")), carry.get("fill", ""), carry.get("items", ""), carry.get("entame", "")]
+	var key := "%s:%s:%s:%s:%s:%s:%s:%s" % [carry_kind(), carry.get("drink", ""), carry.get("verres", carry.get("full", "")), carry.get("fill", ""), carry.get("items", ""), carry.get("entame", ""), carry.get("fin", ""), carry.get("left", "")]
 	if key != _carry_key:
 		_carry_key = key
 		var kind := carry_kind()
@@ -432,6 +444,27 @@ func _update_carry_view(delta: float) -> void:
 							var inside := m.get_node("Canettes")
 							for ci in Catalog.PACK - int(ent.left):
 								inside.get_child(ci).visible = false
+			"carrelage":
+				# A box of tiles, a sample tile on top.
+				var it := Catalog.item("carton:" + str(carry.fin))
+				var bx := Node3D.new()
+				bx.position = Vector3(0.36, -0.62, -0.85)
+				bx.rotation.y = -0.25
+				Geo.box(bx, Vector3(0.5, 0.26, 0.4), Vector3(0, 0.13, 0), Geo.std(Color(0.72, 0.55, 0.36)))
+				Geo.box(bx, Vector3(0.34, 0.03, 0.26), Vector3(0, 0.275, 0), Geo.std(it.color, 0.5))
+				Geo.box(bx, Vector3(0.1, 0.262, 0.402), Vector3(0, 0.13, 0), Geo.std(Color(0.85, 0.75, 0.5)))
+				_carry_view.add_child(bx)
+			"papier":
+				# Rolls of wallpaper under his arm.
+				var it := Catalog.item("rouleau:" + str(carry.fin))
+				var rl := Node3D.new()
+				rl.position = Vector3(0.34, -0.5, -0.75)
+				rl.rotation = Vector3(0.0, -0.35, 0.0)
+				var rolls := clampi(int(ceil(float(carry.get("left", 1)) * World.CELL / Catalog.ROLL_M)), 1, 4)
+				for i in rolls:
+					var cy := Geo.cyl(rl, 0.07, 0.55, Vector3((i % 2) * 0.15 - 0.07, (i / 2) * 0.14, 0), Geo.std(it.color, 0.7), Vector3(0, 0, PI / 2))
+					cy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				_carry_view.add_child(rl)
 			"verres":
 				for i in int(carry.verres):
 					var g := Glass.make(false)

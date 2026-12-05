@@ -476,7 +476,41 @@ static func wear_label(it: Dictionary) -> String:
 
 
 static func item(id: String) -> Dictionary:
+	if id.begins_with("carton:") or id.begins_with("rouleau:"):
+		return chantier_item(id)
 	return ITEMS.get(fix_id(id), {})
+
+
+## Floors and wallpapers come in boxes (Matériel > Déco), laid by hand with the box in his
+## arms (Chantier): a box of tiles covers TILE_M2 m² of floor, a roll ROLL_M metres of wall.
+const TILE_M2 := 4
+const ROLL_M := 5
+
+
+static func chantier_ids() -> Array:
+	var out := []
+	for f in STRUCT:
+		if STRUCT[f].kind == "floor":
+			out.append("carton:" + f)
+	for w in WALLPAPERS:
+		if int(WALLPAPERS[w].price) > 0:
+			out.append("rouleau:" + w)
+	return out
+
+
+static func chantier_item(id: String) -> Dictionary:
+	var fin := id.get_slice(":", 1)
+	if id.begins_with("carton:") and STRUCT.has(fin):
+		var f: Dictionary = STRUCT[fin]
+		return {"name": "Carton de %s" % f.name.to_lower(), "kind": "chantier", "fin": fin, "floor": true, "level": 0,
+			"price": int(f.price) * TILE_M2, "appeal": f.get("appeal", 0), "color": f.color,
+			"desc": "%d m² de %s, à poser toi-même : carton en main, vise le sol et [E]." % [TILE_M2, f.name.to_lower()]}
+	if id.begins_with("rouleau:") and WALLPAPERS.has(fin):
+		var w: Dictionary = WALLPAPERS[fin]
+		return {"name": "Rouleau : %s" % w.name.to_lower(), "kind": "chantier", "fin": fin, "floor": false, "level": 0,
+			"price": int(w.price) * ROLL_M, "appeal": w.get("appeal", 0), "color": w.surf.a,
+			"desc": "%d m de mur en %s : rouleau en main, vise un mur de la salle et [E]." % [ROLL_M, w.name.to_lower()]}
+	return {}
 
 
 static func level_for(points: float) -> int:

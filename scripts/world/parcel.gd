@@ -48,6 +48,13 @@ func hold_action(actor: Node) -> Dictionary:
 	var role: String = actor.get("role") if actor.get("role") != null else "patron"
 	if role != "patron":
 		return {}
+	var it := Catalog.item(item_id)
+	if it.get("kind", "") == "chantier":
+		var c: Dictionary = actor.get("carry") if actor.get("carry") != null else {}
+		var kind := "carrelage" if it.floor else "papier"
+		if not c.is_empty() and not (c.get("kind", "") == kind and c.get("fin", "") == it.fin):
+			return {"text": "Tu as déjà les mains prises", "job": "hint", "time": 1.0}
+		return {"text": "Prendre : %s" % it.name, "time": 0.6, "job": "parcel", "verb": "Portage"}
 	if Catalog.item(item_id).has("drink"):
 		if actor.get("carry") != null and not actor.carry.is_empty():
 			return {"text": "Tu as déjà les mains prises", "job": "hint", "time": 1.0}

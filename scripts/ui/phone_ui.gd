@@ -473,9 +473,9 @@ func _shop() -> void:
 		tc.add_child(lbl("TENDANCE DE LA SEMAINE", 15, orange, true))
 		tc.add_child(lbl("« %s » est à la mode : les clients y jouent bien plus. Encore %d jour%s." % [Catalog.ITEMS[tr].name, int(Game.trend.until) - Game.day, "s" if int(Game.trend.until) - Game.day > 1 else ""], 17, Color(0.3, 0.22, 0.15), false, true))
 	var chips := _row(v, 8)
-	if _shop_filter not in ["occasions", "neuf", "vendre"]:
+	if _shop_filter not in ["occasions", "neuf", "deco", "vendre"]:
 		_shop_filter = "occasions"
-	for f in [["occasions", "Occasions du jour"], ["neuf", "Neuf"], ["vendre", "Revendre"]]:
+	for f in [["occasions", "Occasions"], ["neuf", "Neuf"], ["deco", "Déco"], ["vendre", "Revendre"]]:
 		var on: bool = _shop_filter == f[0]
 		var b := pill(f[1], orange if on else Color.WHITE, Color.WHITE if on else Color(0.25, 0.25, 0.28), 16)
 		b.pressed.connect(func() -> void:
@@ -485,6 +485,7 @@ func _shop() -> void:
 	match _shop_filter:
 		"occasions": _shop_used(v)
 		"neuf": _shop_new(v)
+		"deco": _shop_deco(v)
 		"vendre": _shop_sell(v)
 
 
@@ -593,6 +594,43 @@ func _shop_new(v: VBoxContainer) -> void:
 				b.text = "Il te manque %s" % Game.fmt(price - Game.money)
 			var iid: String = id
 			b.pressed.connect(func() -> void: phone._buy_new(iid))
+		card.add_child(b)
+
+
+## Floors and wallpapers, in boxes and rolls the boss lays himself (Chantier).
+func _shop_deco(v: VBoxContainer) -> void:
+	v.add_child(lbl("Sols en cartons de %d m², papier peint en rouleaux de %d m. Livrés devant la porte : tu les poses toi-même, carton en main, en visant le sol ou le mur." % [Catalog.TILE_M2, Catalog.ROLL_M], 16, Color(0.35, 0.35, 0.38), false, true))
+	for id: String in Catalog.chantier_ids():
+		var it := Catalog.item(id)
+		var card := _card(v)
+		var h := _row(card)
+		var col: Color = it.color
+		var is_floor: bool = it.floor
+		var ic := Painter.new(func(c: Control) -> void:
+			c.draw_style_box(flat(Color(0.96, 0.93, 0.86), 14, 0), Rect2(Vector2.ZERO, c.size))
+			if is_floor:
+				c.draw_rect(Rect2(14, 30, 68, 50), Color(0.72, 0.55, 0.36))
+				c.draw_rect(Rect2(24, 18, 48, 22), col)
+				c.draw_rect(Rect2(24, 18, 48, 22), col.darkened(0.3), false, 2.0)
+			else:
+				c.draw_rect(Rect2(20, 22, 56, 52), col)
+				c.draw_circle(Vector2(76, 48), 26.0, col.darkened(0.15))
+				c.draw_circle(Vector2(76, 48), 8.0, Color(0.85, 0.8, 0.7)))
+		ic.custom_minimum_size = Vector2(96, 96)
+		h.add_child(ic)
+		var info := VBoxContainer.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(info)
+		info.add_child(lbl(it.name, 18, Color(0.1, 0.1, 0.12), true, true))
+		info.add_child(lbl("%s · ambiance %+d" % [Game.fmt(it.price), int(it.appeal)], 20, Color(0.96, 0.42, 0.16), true))
+		card.add_child(lbl(it.desc, 15, Color(0.3, 0.3, 0.33), false, true))
+		var n := Game.ordered(id)
+		var b := pill("Commander" + ("  (×%d en route)" % n if n > 0 else ""), Color(0.96, 0.42, 0.16))
+		b.disabled = Game.money < int(it.price)
+		if b.disabled:
+			b.text = "Il te manque %s" % Game.fmt(int(it.price) - Game.money)
+		var iid := id
+		b.pressed.connect(func() -> void: phone._order(iid))
 		card.add_child(b)
 
 
@@ -941,7 +979,7 @@ func _avis() -> void:
 				draw_stars(c, Vector2(150, 4), grade, 22))
 			rowp.custom_minimum_size = Vector2(0, 30)
 			gc.add_child(rowp)
-		var tips := {"deco": "un coup de papier peint et un vrai sol ([B] puis Sols / Papier peint), des plantes, des lampes",
+		var tips := {"deco": "un coup de papier peint et un vrai sol (Matériel > Déco : cartons de sol, rouleaux), des plantes, des lampes",
 			"proprete": "ramasser les verres, laver à la plonge, nettoyer les flaques (ou embaucher Serge)",
 			"amusement": "plus de jeux et de machines sur Matériel",
 			"service": "servir vite au comptoir et ne jamais tomber à court de fût",

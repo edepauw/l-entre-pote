@@ -51,6 +51,7 @@ static func run(main: Node, which: String) -> void:
 			"poings": await _poings()
 			"emporter": await _emporter()
 			"prendre": await _prendre()
+			"chantier": await _chantier()
 		if _main.world:
 			_main.teardown()
 			await wait(0.3)
@@ -1503,6 +1504,55 @@ static func _rue() -> void:
 		eyes(w, Vector3(dx + 0.5, 0.1, z - 5.0), Vector3(dx, 1.6, z + 6.0))
 		await wait(0.6)
 		await shot("rue_interieur_%dh" % int(hour))
+
+
+## No more [B] bar: tiles and wallpaper come in parcels (Matériel > Déco), laid by hand.
+static func _chantier() -> void:
+	var w := await _new_game(true, true)
+	var tl := World.BAR_START
+	check(Catalog.item("carton:sol_damier").get("kind", "") == "chantier", "le carton de damier existe")
+	Game.phone_unlocked = true
+	Game.money = 500
+	var ph: Phone = _main.hud.phone
+	ph.open()
+	await wait(0.7)
+	ph.ui._shop_filter = "deco"
+	ph.open_app("shop")
+	await wait(0.4)
+	await shot("chantier_phone")
+	ph.close()
+	await wait(0.5)
+	w._on_unpacked("carton:sol_damier", Vector3.ZERO, null)
+	check(w.player.carry.get("kind", "") == "carrelage" and int(w.player.carry.left) == Catalog.TILE_M2, "le carton en main (%s)" % str(w.player.carry))
+	eyes(w, tl + Vector3(0, 0, -2.0), tl + Vector3(0.3, -1.5, -0.4))
+	await wait(0.4)
+	await shot("chantier_carton")
+	check(w.player.focus == w.chantier, "on vise le sol avec le carton")
+	var laid := 0
+	for k in 3:
+		var a: Dictionary = w.chantier.hold_action(w.player)
+		if a.get("job", "") == "chantier":
+			w.chantier.hold_done(w.player, a)
+			laid += 1
+		eyes(w, tl + Vector3(0.6 * (k + 1), 0, -2.0), tl + Vector3(0.6 * (k + 1) + 0.3, -1.5, -0.4))
+		await wait(0.3)
+	check(laid >= 2, "du carrelage posé (%d m²)" % laid)
+	await shot("chantier_sol")
+	# Wallpaper: a roll, the wall in front of him.
+	w.player.carry = {}
+	w._on_unpacked("rouleau:fleuri", Vector3.ZERO, null)
+	w._on_unpacked("rouleau:fleuri", Vector3.ZERO, null)
+	check(w.player.carry.get("kind", "") == "papier" and int(w.player.carry.left) == 2 * int(Catalog.ROLL_M / World.CELL), "deux rouleaux en main")
+	eyes(w, tl + Vector3(-1.0, 0, -2.0), tl + Vector3(-1.0, 1.4, -9.0))
+	await wait(0.4)
+	await shot("chantier_rouleau")
+	var a2: Dictionary = w.chantier.hold_action(w.player)
+	check(a2.get("job", "") == "chantier", "on vise un mur avec le rouleau (%s)" % a2.get("text", "rien"))
+	if a2.get("job", "") == "chantier":
+		w.chantier.hold_done(w.player, a2)
+	await wait(0.4)
+	await shot("chantier_mur")
+	check(Game.wall_finish.values().has("fleuri"), "le mur est tapissé")
 
 
 ## Taking and putting down: the can flies from the fridge into his hand, and back.

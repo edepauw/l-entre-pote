@@ -98,13 +98,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if menus.visible or Game.paused:
 		return
-	if event.is_action_pressed("build"):
-		get_viewport().set_input_as_handled()
-		if world.builder.mode == "build":
-			world.builder.close()
-		else:
-			hud.phone.close()
-			world.builder.open()
 
 
 func _resume() -> void:

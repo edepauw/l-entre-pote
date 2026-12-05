@@ -317,7 +317,7 @@ func _update_hint() -> void:
 		2: t = "Prêt ? Tourne la pancarte « OUVERT » à droite de la porte avec [E]."
 		3: t = "Un client attend devant ta table ? [E] sur le frigo pour prendre une canette de ce qu'il veut, puis [E] sur lui pour le servir."
 		4: t = "Les canettes vides finissent par terre : vise-les et [E] pour ramasser. Quand le frigo se vide, retourne au Carrefourre."
-		5: t = "[B] pour construire : sols, murs, escaliers. Les colis déballés vont dans la réserve."
+		5: t = "Envie d'un vrai sol ou de papier peint ? Téléphone > Matériel > Déco : cartons de carrelage et rouleaux livrés devant la porte, à poser toi-même."
 	_postit.text = t
 	_postit.visible = t != "" and not phone_open() and _report == null and not is_instance_valid(minigame)
 	_postit.position = Vector2(26, 128)
