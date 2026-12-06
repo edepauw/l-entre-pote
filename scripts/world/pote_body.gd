@@ -5,7 +5,7 @@ extends Node3D
 ## in one place.
 ## - The model, and its modifiers in their order: GrooveWalk, DanceMoves, TalkMoves,
 ##   RecoverySteps, FightMoves (his hands: the glass), FloppyBody, PoteEyes (eyes, lids
-##   and brows, modelled on the base).
+##   and brows, modelled on the base), HandGrip (his fingers and thumb round what he holds).
 ## - Walking to a point, round the others in his way, wandering off his line as drunk as he
 ##   is; turning to face something; walk / idle clips.
 ## - His balance (Balance + RecoverySteps), falling (LimpBody) and getting up; out cold past
@@ -161,6 +161,7 @@ var balance: Balance
 var moves: FightMoves
 var flop: FloppyBody
 var eyes: PoteEyes
+var grip: HandGrip
 var solid: AnimatableBody3D
 
 var _inst: Node3D
@@ -328,6 +329,9 @@ func _build_model() -> void:
 	sk.add_child(flop)
 	eyes = PoteEyes.new()
 	sk.add_child(eyes)
+	grip = HandGrip.new()
+	grip.moves = moves
+	sk.add_child(grip)
 	if _shirt:
 		var top := inst.find_child("top__metal", true, false) as MeshInstance3D
 		if top:
@@ -462,6 +466,11 @@ func take(g: Chope) -> void:
 	g.grab()
 	glass = g
 	moves.held = g.rb
+	# What his hand closes on: the can is fatter than the glass, and sits off its middle.
+	grip.shape = Vector3(Chope.CAN_R, Chope.CAN_R, Chope.CAN_H) if g.is_can else Vector3(Chope.R * 0.85, Chope.R, Chope.H)
+	grip.centre = Vector3(Chope.R - Chope.CAN_R, 0.0, 0.0) if g.is_can else Vector3.ZERO
+	# It sits against his palm, not in it (FightMoves has the thing on his middle's side).
+	moves.held_off.x = grip.reach(SCALE) - grip.centre.x
 	moves.sip = 0.0
 	_sip_phase = 3
 	_sip_t = 0.0

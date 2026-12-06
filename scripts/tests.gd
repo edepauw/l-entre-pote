@@ -57,6 +57,7 @@ static func run(main: Node, which: String) -> void:
 			"chantier": await _chantier()
 			"entree": await _entree()
 			"paiement": await _paiement()
+			"prise": await _prise()
 		if _main.world:
 			_main.teardown()
 			await wait(0.3)
@@ -1916,6 +1917,52 @@ static func _tables() -> void:
 	eyes(w, tl + Vector3(1.6, 0, -1.8), tl + Vector3(0, 0.6, 0))
 	await wait(0.6)
 	await shot("tables_vue")
+
+
+## Close up on a pote's hand round his can, then his glass: the fingers and the thumb wrap
+## round it (carrying it, then drinking from it), and open again once he lets go.
+static func _prise() -> void:
+	var w := await _new_game(true, true)
+	var at := World.BAR_START + Vector3(0.0, 0.0, 2.0)
+	var p := PoteBody.create(w, at, PI, 0.0, 0)
+	var cam := Camera3D.new()
+	cam.fov = 40.0
+	cam.near = 0.02
+	w.add_child(cam)
+	for kind in ["canette", "verre"]:
+		var g := Chope.make_can(w) if kind == "canette" else Chope.make(w)
+		p.take(g)
+		await wait(1.2)
+		check(p.grip._fold[1] > 0.3 and p.grip._curl[1] > 0.1, "%s : le pouce (%.2f rad) et les doigts (%.2f) se referment dessus" % [kind, p.grip._fold[1], p.grip._curl[1]])
+		var c: Vector3 = g.rb.global_position + Vector3(0, Chope.H * 0.3, 0)
+		var bx := p.global_basis.x
+		var bz := p.global_basis.z
+		for v in [["face", bz * 0.75 + bx * 0.25], ["dessus", bz * 0.45 + bx * 0.2 + Vector3(0, 0.5, 0)], ["cote", -bx * 0.7 + bz * 0.25], ["dos", -bz * 0.5 - bx * 0.75 + Vector3(0, 0.5, 0)]]:
+			cam.global_position = c + v[1]
+			cam.look_at(c)
+			cam.current = true
+			await wait(0.15)
+			await shot("%s_%s" % [kind, v[0]])
+		# A sip (nobody ticks him here: lifted by hand): he still holds it, tipped over his mouth.
+		for k in 11:
+			p.moves.sip = k / 10.0
+			await wait(0.05)
+		await wait(0.4)
+		cam.global_position = g.rb.global_position + bz * 0.8 - bx * 0.5 + Vector3(0, 0.1, 0)
+		cam.look_at(g.rb.global_position)
+		await wait(0.1)
+		await shot("%s_boit" % kind)
+		p.moves.sip = 0.0
+		p.let_go()
+		await wait(0.8)
+		check(p.grip._fold[1] < 0.02 and p.grip._curl[1] < 0.02, "%s lâché : la main se rouvre" % kind)
+		if kind == "canette":
+			cam.global_position = c + bz * 0.75 + bx * 0.25
+			cam.look_at(c)
+			await wait(0.1)
+			await shot("lache")
+		if is_instance_valid(g.rb):
+			g.rb.queue_free()
 
 
 ## Clients' traits of character: the round at a table, the glass left on the table and the

@@ -338,11 +338,21 @@ func _place_held() -> void:
 	var xf := sk.global_transform
 	var wr := xf * sk.get_bone_global_pose(_hand[held_side]).origin
 	if upright:
-		held.global_position = wr + _off
-		held.global_basis = Basis(body.global_basis.x, -_tilt) * body.global_basis.orthonormalized()
+		held.global_transform = held_place(sk)
 	else:
 		var el := xf * sk.get_bone_global_pose(_fore[held_side]).origin
 		held.global_position = wr + (wr - el).normalized() * FIST
+
+
+## Where the thing kept upright in his hand goes, world, with the pose as it is now.
+func held_place(sk: Skeleton3D) -> Transform3D:
+	var wr := sk.global_transform * sk.get_bone_global_pose(_hand[held_side]).origin
+	return Transform3D(Basis(body.global_basis.x, -_tilt) * body.global_basis.orthonormalized(), wr + _off)
+
+
+## The bone of his hand on side i (0 left, 1 right), -1 before the first move.
+func hand_bone(i: int) -> int:
+	return _hand[i] if _spine >= 0 else -1
 
 
 ## His mouth, world: in front of the head bone, turned with the head as it is now.
