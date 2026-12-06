@@ -76,6 +76,20 @@ const GULP := 0.26              # of the glass a second at his lips
 const GLASS_DRUNK := 0.12       # one glass, all of it
 const TOSS_FROM := 0.55
 const DRIBBLE := Vector2(6.0, 30.0)     # drops a second off his chin, sober .. smashed
+## He walks like a self-balancing pendulum: he leans first where he wants to go (or back to
+## stop), and his feet catch up with the lean, late. The rounder he is, the further he leans,
+## the later he catches it and the more he sways (thin .. round, see roundness()).
+const LEAN := Vector2(0.07, 0.3)        # rad, the most he leans
+const LEAN_STIFF := Vector2(70.0, 16.0) # how fast the lean goes where he puts it
+const LEAN_DAMP := Vector2(12.0, 4.2)   # (must stay above LEAN_CATCH: or he never settles)
+const LEAN_CATCH := Vector2(5.0, 2.6)   # m/s² his feet speed up, leaning all the way
+## His belly holds what he drank: it swells glass after glass, goes down slowly, and all at
+## once at the toilets (Npc). How round he is: born so (plump) plus his belly.
+const BELLY_GLASS := 0.3        # one glass, all of it
+const BELLY_DOWN := 0.0015      # a second
+const BELLY_MAX := 1.0
+const BELLY_AT := 0.43          # height of the belly, share of the body
+const BELLY_SIZE := 0.1         # how far it sticks out at most, share of the body's height
 
 static var _scene: PackedScene
 static var _stream_mesh: CylinderMesh
@@ -91,6 +105,13 @@ var id := 0                     # also his place in the list the owner passes to
 var drunk := 0.0
 ## How much harder drink hits him (a client's trait: Le Petit Joueur 2.6, L'Éponge 0.45).
 var drink_mult := 1.0
+var plump := 0.0                # how round he was born (0 .. 0.5)
+var belly := 0.0                # what he has drunk, still in him (0 .. BELLY_MAX)
+var lean := Vector3.ZERO        # rad, world: towards where his body leans
+var _lean_v := Vector3.ZERO
+var _belly_mi: Array[MeshInstance3D] = []
+var _belly_shown := -1.0
+static var _bellied := {}       # skinned mesh -> its copy with a "ventre" blend shape
 var room: Node3D                # where his rag doll goes
 var drops: BeerDrops
 var bounds := Rect2(-9, -9, 18, 18)
@@ -195,6 +216,7 @@ static func create(parent: Node3D, at: Vector3, yaw: float, drunk_: float, id_: 
 	p._dance_style = Vector4(randf_range(0.5, 1.2), randf_range(0.3, 1.2), randf_range(0.0, 1.0), randf_range(0.3, 1.2))
 	p._dance_steps = randf_range(0.0, 1.0) if randf() < 0.6 else 0.0
 	p._talk_size = randf_range(0.6, 1.4)
+	p.plump = pow(randf(), 1.6) * 0.5
 	if _shirts.is_empty():
 		for f in DirAccess.get_files_at(TSHIRTS):
 			f = f.trim_suffix(".import")
@@ -317,8 +339,15 @@ func _build_model() -> void:
 			if _shirt_mats[_shirt]:
 				top.material_override = _shirt_mats[_shirt]
 	_wear_hair(inst)
+	_belly_mi.clear()
+	_belly_shown = -1.0
+	var ref := inst.find_child("base", true, false) as MeshInstance3D
 	for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		if ref and ref.mesh and mi.name in ["base", "top__metal", "bottom__pants"] and mi.mesh is ArrayMesh:
+			mi.mesh = _with_belly(mi.mesh as ArrayMesh, ref.mesh.get_aabb(), _torso_binds(mi, sk))
+			_belly_mi.append(mi)
+	_show_belly()
 	anim = ap
 	skel = sk
 	vel = Vector3.ZERO
@@ -481,6 +510,8 @@ func tick(dt: float, others: Array, n_tick: int) -> void:
 				_get_up()
 		return
 	drunk = maxf(0.0, drunk - SOBER * dt)
+	belly = maxf(0.0, belly - BELLY_DOWN * dt)
+	_show_belly()
 	if _rise < 1.0:
 		# Getting up: from flat on the floor, about his feet.
 		_rise = minf(1.0, _rise + dt * 1.5)
@@ -523,6 +554,11 @@ func tick(dt: float, others: Array, n_tick: int) -> void:
 		dance.level = minf(1.0, dance.level + dt / 0.8)
 	else:
 		dance.level = maxf(0.0, dance.level - dt / (0.16 if bal.active else 0.4))
+	if driven or bal.active:
+		# Moved by his owner, or his feet busy catching him: no leaning on top of it.
+		_lean_v = Vector3.ZERO
+		lean = lean.lerp(Vector3.ZERO, minf(1.0, dt * 8.0))
+		_show_lean()
 	if driven:
 		# His owner moved him: show it.
 		vel = drive_vel
@@ -530,7 +566,9 @@ func tick(dt: float, others: Array, n_tick: int) -> void:
 		_animate(vel)
 		_sips(dt)
 		return
-	var v := vel.move_toward(want, (ACCEL if want.length() >= vel.length() else BRAKE) * dt)
+	var v := _lean_walk(want, dt)
+	if bal.active:
+		v = vel.move_toward(want, (ACCEL if want.length() >= vel.length() else BRAKE) * dt)
 	vel = v
 	var n := others.size()
 	if n > 1 and not bal.active and not settled:
@@ -552,10 +590,131 @@ func tick(dt: float, others: Array, n_tick: int) -> void:
 	position = pos
 	if turn.length_squared() > 0.01:
 		rotation.y = rotate_toward(rotation.y, atan2(turn.x, turn.z), TURN_RATE * 0.6 * dt)
-	elif v.length() > 0.1:
+	elif v.length() > 0.1 and want.length() > 0.1:
 		rotation.y = rotate_toward(rotation.y, atan2(v.x, v.z), TURN_RATE * dt)
 	_animate(v)
 	_sips(dt)
+	if not bal.active:
+		_show_lean()
+
+
+## How round he is: born so, and what he drank (0 thin .. 1 a barrel).
+func roundness() -> float:
+	return clampf(plump + belly * 0.7, 0.0, 1.0)
+
+
+## His speed, one tick: he leans where he wants his speed to go, and his feet catch up with
+## the lean (a self-balancing pendulum). Stopping, his feet plant (no backing up) but his
+## body still sways over them.
+func _lean_walk(want: Vector3, dt: float) -> Vector3:
+	var r := roundness()
+	var most := lerpf(LEAN.x, LEAN.y, r)
+	var err := want - vel
+	err.y = 0.0
+	var damp := lerpf(LEAN_DAMP.x, LEAN_DAMP.y, r) * (1.0 - 0.15 * minf(drunk, 1.0))
+	_lean_v += ((err.limit_length(1.0) * most - lean) * lerpf(LEAN_STIFF.x, LEAN_STIFF.y, r) - _lean_v * damp) * dt
+	lean += _lean_v * dt
+	if want == Vector3.ZERO:
+		return vel.move_toward(Vector3.ZERO, BRAKE * dt)
+	var v := vel + lean / most * lerpf(LEAN_CATCH.x, LEAN_CATCH.y, r) * dt
+	v.y = 0.0
+	return v
+
+
+## Tilts the body over his feet, as far as he leans.
+func _show_lean() -> void:
+	if _inst == null:
+		return
+	var l := global_basis.inverse() * lean
+	l.y = 0.0
+	var a := l.length()
+	var b := Basis.from_scale(Vector3.ONE * SCALE)
+	if a > 0.0005:
+		b = Basis(Vector3.UP.cross(l / a), a) * b
+	_inst.basis = b
+
+
+## The belly as big as he is round.
+func _show_belly() -> void:
+	var w := clampf(plump * 0.8 + belly, 0.0, 1.0)
+	if absf(w - _belly_shown) < 0.004:
+		return
+	_belly_shown = w
+	for mi in _belly_mi:
+		if is_instance_valid(mi):
+			var i := mi.find_blend_shape_by_name("ventre")
+			if i >= 0:
+				mi.set_blend_shape_value(i, w)
+
+
+## The bones of his trunk, in the mesh's skin (the belly moves only what they carry).
+static func _torso_binds(mi: MeshInstance3D, sk: Skeleton3D) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	if mi.skin == null:
+		return out
+	for i in mi.skin.get_bind_count():
+		var nm := String(mi.skin.get_bind_name(i))
+		if nm == "":
+			nm = sk.get_bone_name(mi.skin.get_bind_bone(i))
+		if nm.ends_with("Hips") or nm.ends_with("Spine") or nm.ends_with("Spine1"):
+			out.append(i)
+	return out
+
+
+## A copy of the mesh with one more blend shape, "ventre": the trunk swollen round the belly,
+## more in front than at the sides, nothing that the arms and legs carry. Made once a mesh.
+static func _with_belly(src: ArrayMesh, ref: AABB, torso: PackedInt32Array) -> ArrayMesh:
+	if _bellied.has(src):
+		return _bellied[src]
+	var out := ArrayMesh.new()
+	out.blend_shape_mode = src.blend_shape_mode
+	for i in src.get_blend_shape_count():
+		out.add_blend_shape(src.get_blend_shape_name(i))
+	out.add_blend_shape("ventre")
+	var c := ref.get_center()
+	var h := ref.size.y
+	var by := ref.position.y + h * BELLY_AT
+	for s in src.get_surface_count():
+		var arrays := src.surface_get_arrays(s)
+		var shapes := src.surface_get_blend_shape_arrays(s)
+		var vs: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var bones := PackedInt32Array()
+		var weights := PackedFloat32Array()
+		if arrays[Mesh.ARRAY_BONES] != null:
+			bones = arrays[Mesh.ARRAY_BONES]
+			weights = arrays[Mesh.ARRAY_WEIGHTS]
+		var per := bones.size() / vs.size() if vs.size() > 0 else 0
+		var nv := vs.duplicate()
+		for k in vs.size():
+			var v := vs[k]
+			var t := 1.0
+			if per > 0:
+				t = 0.0
+				for j in per:
+					if torso.has(bones[k * per + j]):
+						t += weights[k * per + j]
+			if t <= 0.01:
+				continue
+			var e := (v.y - by) / (h * 0.14)
+			var r := Vector2(v.x - c.x, v.z - c.z)
+			if r.length() < 0.0001:
+				continue
+			var d := r.normalized()
+			var bulge := exp(-e * e) * t * (0.25 + 0.75 * maxf(d.y, 0.0)) * BELLY_SIZE * h
+			nv[k] = v + Vector3(d.x * 0.7, 0.0, d.y) * bulge
+		var shape := []
+		shape.resize(Mesh.ARRAY_MAX)
+		shape[Mesh.ARRAY_VERTEX] = nv
+		shape[Mesh.ARRAY_NORMAL] = arrays[Mesh.ARRAY_NORMAL]
+		shape[Mesh.ARRAY_TANGENT] = arrays[Mesh.ARRAY_TANGENT]
+		shapes.append(shape)
+		var flags := src.surface_get_format(s) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
+		out.add_surface_from_arrays(src.surface_get_primitive_type(s), arrays, shapes, {}, flags)
+		out.surface_set_material(s, src.surface_get_material(s))
+		out.surface_set_name(s, src.surface_get_name(s))
+	out.custom_aabb = src.get_aabb().grow(h * BELLY_SIZE * 1.5)
+	_bellied[src] = out
+	return out
 
 
 ## Walk or stand, the walk clip as fast as he goes.
@@ -745,6 +904,7 @@ func _sips(dt: float) -> void:
 			var gulp := minf(g.fill, GULP * dt * (1.0 + 0.6 * drunk))
 			g.set_fill(g.fill - gulp)
 			drunk += gulp * g.force * drink_mult
+			belly = minf(BELLY_MAX, belly + gulp * BELLY_GLASS)
 			gulped.emit(gulp)
 			_pouring(g, dt)
 			if g.fill <= 0.0:

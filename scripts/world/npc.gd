@@ -951,6 +951,8 @@ func _finish_use() -> void:
 	var res := p.use_done(2.5 if is_trouble else 1.0)
 	if mind and res != "cassé":
 		mind.used(p.data)
+	if res != "cassé" and p.data.get("serves", {}).has("vessie"):
+		avatar.belly *= 0.3     # what he drank, gone
 	# Toilets and the like: a relief, not a round of fun.
 	if p.data.get("need_only", false):
 		if res == "cassé":

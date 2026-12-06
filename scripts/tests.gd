@@ -53,6 +53,7 @@ static func run(main: Node, which: String) -> void:
 			"emporter": await _emporter()
 			"prendre": await _prendre()
 			"traits": await _traits()
+			"ventre": await _ventre()
 			"chantier": await _chantier()
 			"entree": await _entree()
 			"paiement": await _paiement()
@@ -2173,3 +2174,76 @@ static func _paiement() -> void:
 	check(n.global_position.distance_to(tl + Vector3(0.3, 0, 1.0)) > 0.8 or n.arrived(), "et il repart boire (%s)" % n.state)
 
 
+
+## The belly swells as he drinks, and he walks like a self-balancing pendulum: leaning first,
+## his feet catching up late, the more so the rounder he is.
+static func _ventre() -> void:
+	var w := await _new_game(true, true)
+	var at := World.BAR_START + Vector3(0, 0, 3.5)
+	var a := PoteBody.create(w, at + Vector3(-0.7, 0, 0), 0.0, 0.0, 0)
+	var b := PoteBody.create(w, at + Vector3(0.7, 0, 0), 0.0, 0.0, 1)
+	for p: PoteBody in [a, b]:
+		p.bounds = Rect2(-100, -100, 200, 200)
+	a.plump = 0.0
+	b.plump = 0.0
+	a._show_belly()
+	b._show_belly()
+	check(b._belly_mi.size() == 3, "le ventre déforme peau, t-shirt et pantalon (%d)" % b._belly_mi.size())
+	# He drinks a glass and a half: it shows.
+	var g := Chope.make(w)
+	g.set_fill(1.0)
+	b.take(g)
+	await wait(0.3)
+	for i in 6000:
+		b.tick(1.0 / 60.0, [b], i)
+		if g.fill <= 0.0:
+			break
+	b.belly = minf(PoteBody.BELLY_MAX, b.belly)
+	check(b.belly > 0.1, "boire remplit le ventre (%.2f)" % b.belly)
+	b.belly = 1.0
+	b._show_belly()
+	var i_b := b._belly_mi[0].find_blend_shape_by_name("ventre") if b._belly_mi.size() > 0 else -1
+	check(i_b >= 0 and b._belly_mi[0].get_blend_shape_value(i_b) > 0.9, "le ventre est gonflé à fond")
+	eyes(w, at + Vector3(0, 1.3, 3.4), at + Vector3(0, 0.9, 0))
+	await wait(0.4)
+	await shot("ventre_face")
+	eyes(w, at + Vector3(3.4, 1.3, 0.0), at + Vector3(0, 0.9, 0))
+	await wait(0.4)
+	await shot("ventre_profil")
+	# Off they go, and stop: the round one leans further, and sways longer.
+	var res := {}
+	for p: PoteBody in [a, b]:
+		p.position = at + Vector3(0, 0, -3)
+		p.rotation.y = 0.0
+		p.vel = Vector3.ZERO
+		p.lean = Vector3.ZERO
+		p._lean_v = Vector3.ZERO
+		p.walk_to(at + Vector3(0, 0, 1.5))
+		var most := 0.0
+		var sway_after := 0.0
+		var stopped := -1
+		for i in 360:
+			p.tick(1.0 / 60.0, [p], i)
+			most = maxf(most, p.lean.length())
+			if stopped < 0 and p.arrived:
+				stopped = i
+			if stopped >= 0 and i > stopped + 30:
+				sway_after = maxf(sway_after, p.lean.length())
+		res[p] = [most, sway_after, p.position.distance_to(at + Vector3(0, 0, 1.5))]
+		print("  rondeur %.2f : penche %.1f°, balance encore %.1f° après l'arrêt, à %.2f m" % [p.roundness(), rad_to_deg(most), rad_to_deg(sway_after), res[p][2]])
+	check(res[b][0] > res[a][0] * 2.0, "le rond penche bien plus que le maigre")
+	check(res[b][1] > res[a][1], "et il balance plus longtemps après l'arrêt")
+	check(res[a][2] < 0.4 and res[b][2] < 0.4, "les deux arrivent où ils allaient")
+	# Caught mid-stride, side on.
+	for p: PoteBody in [a, b]:
+		p.position = at + Vector3(0, 0, -3) + (Vector3(-0.8, 0, 0) if p == a else Vector3(0.8, 0, 0))
+		p.vel = Vector3.ZERO
+		p.lean = Vector3.ZERO
+		p._lean_v = Vector3.ZERO
+		p.walk_to(p.position + Vector3(0, 0, 6))
+	eyes(w, at + Vector3(4.0, 1.3, -2.0), at + Vector3(0, 0.9, -2.0))
+	for i in 40:
+		for p: PoteBody in [a, b]:
+			p.tick(1.0 / 60.0, [a, b], i)
+		await w.get_tree().process_frame
+	await shot("ventre_marche")
