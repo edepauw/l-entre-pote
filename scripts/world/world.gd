@@ -68,6 +68,8 @@ func build_world(load_save: bool) -> void:
 	_hangar()
 	_street()
 	supermarche = Supermarche.build(self)
+	# Its walls and stalls are part of the navigation (people walk round them, not into them).
+	supermarche.reparent(nav)
 	structure = Structure.new()
 	nav.add_child(structure)
 	placed_root = Node3D.new()
@@ -528,6 +530,43 @@ func _set_rideau(f: float) -> void:
 	slats.position.y = -drop * 0.5
 	(_rideau.get_node("Barre") as Node3D).position.y = -drop
 	_rideau.visible = f > 0.01
+
+
+## Elbow room: people walking do not go through one another (crowds at the door). Each one
+## near another is eased away from him, and the two keep to their right when they meet;
+## move_and_collide keeps them out of the walls.
+const ELBOW := 0.7
+
+
+func _physics_process(delta: float) -> void:
+	if npc_root == null:
+		return
+	var walking: Array[Npc] = []
+	var all: Array[Npc] = []
+	for c in npc_root.get_children():
+		if c is Npc and not c.ko and not c.thrown and not c.grabbed and c.avatar and not c.avatar.down:
+			all.append(c)
+			if c._has_dest and not c.arrived():
+				walking.append(c)
+	for a in walking:
+		var push := Vector3.ZERO
+		var pa := a.global_position
+		var va := Vector3(a.velocity.x, 0, a.velocity.z)
+		for b in all:
+			if b == a:
+				continue
+			var d := pa - b.global_position
+			d.y = 0.0
+			var l := d.length()
+			if l >= ELBOW or absf(pa.y - b.global_position.y) > 1.0:
+				continue
+			var away := d / l if l > 0.01 else Vector3(cos(a.get_instance_id()), 0, sin(a.get_instance_id()))
+			push += away * (ELBOW - l) / ELBOW
+			if va.length() > 0.3 and va.dot(-away) > 0.0:
+				# Coming at him: step to the right.
+				push += va.normalized().cross(Vector3.UP) * 0.5 * (ELBOW - l) / ELBOW
+		if push.length_squared() > 0.0001:
+			a.move_and_collide(push.limit_length(1.0) * 1.6 * delta)
 
 
 func _process(delta: float) -> void:

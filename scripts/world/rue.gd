@@ -313,8 +313,15 @@ func text(t: String, p: Vector3, size: int, col: Color, font: Font = null, outli
 
 
 func collide(size: Vector3, c: Vector3) -> void:
-	var body := Geo.collider(root, size, xf * c)
+	var body := Geo.collider(solids(), size, xf * c)
 	body.rotation.y = rot_y
+
+
+## Where the street's solid things go: under the navigation region, so that the people's
+## paths go round them (out of it, the navmesh never knew of them and clients walked into
+## them, stuck in front of the door).
+func solids() -> Node3D:
+	return world.nav if world and world.nav else root
 
 
 # ---------------------------------------------------------------- the whole street
@@ -464,14 +471,26 @@ func _bar_front() -> void:
 	box(Vector3(0.5, 0.32, 0.02), Vector3(dx - hw - 0.18, 1.95, 0.155), paint(Color(0.95, 0.92, 0.82)))
 	text("LICENCE IV", Vector3(dx - hw - 0.18, 1.95, 0.168), 22, Color(0.1, 0.1, 0.1), serif(), 0, Color(0, 0, 0, 0), false, 0.004)
 	_street_plate(Vector3(17.2, 4.85, 0.0), "RUE DES POTES", "11e Arrt")
-	# The terrace: two bistro tables with their chairs.
-	for tx: float in [-14.0, -11.2]:
-		_bistro_table(Vector3(tx, 0, 1.05))
-		collide(Vector3(1.6, 1.0, 0.9), Vector3(tx, 0.5, 1.05))
+	# People walk the pavement, not along the shop windows (only the door lets them in).
+	_keep_off(-18.0, dx - hw - 0.1, 0.7)
+	_keep_off(dx + hw + 0.1, 18.0, 0.7)
 	# Planter by the door.
 	_planter(Vector3(dx + hw + 0.75, 0, 0.55), 1.0)
 	_planter(Vector3(11.0 - 1.9, 0, 0.45), 0.8)
 	_planter(Vector3(11.0 + 1.9, 0, 0.45), 0.8)
+
+
+## A strip `depth` deep in front of the bar's front, from x0 to x1, carved out of the
+## navigation only (nothing solid: the boss still walks up to the windows).
+func _keep_off(x0: float, x1: float, depth: float) -> void:
+	var ob := NavigationObstacle3D.new()
+	ob.affect_navigation_mesh = true
+	ob.carve_navigation_mesh = false   # grown by the agents' radius, like a wall
+	ob.avoidance_enabled = false
+	ob.height = 2.0
+	ob.vertices = PackedVector3Array([Vector3(x0, 0, -0.3), Vector3(x1, 0, -0.3), Vector3(x1, 0, depth), Vector3(x0, 0, depth)])
+	ob.position = xf.origin
+	solids().add_child(ob)
 
 
 func _pilaster(x: float, pm: Material) -> void:
@@ -616,6 +635,7 @@ func _street_plate(p: Vector3, name: String, sub: String) -> void:
 	text(name, p + Vector3(0, -0.04, 0.05), 42, Color(1, 1, 1), sans())
 
 
+## A bistro table and its two chairs (the terrace, once bought: none on the first day).
 func _bistro_table(p: Vector3) -> void:
 	var marble := Geo.std(Color(0.95, 0.94, 0.9), 0.3)
 	cyl(0.32, 0.035, p + Vector3(0, 0.74, 0), marble, 16)

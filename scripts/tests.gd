@@ -54,6 +54,8 @@ static func run(main: Node, which: String) -> void:
 			"prendre": await _prendre()
 			"traits": await _traits()
 			"chantier": await _chantier()
+			"entree": await _entree()
+			"paiement": await _paiement()
 		if _main.world:
 			_main.teardown()
 			await wait(0.3)
@@ -1954,3 +1956,110 @@ static func _traits() -> void:
 	await wait(0.3)
 	check(md._glass == null, "le maladroit a renversé son verre")
 	check(w.get_tree().get_nodes_in_group("mess").size() > mess, "flaque par terre")
+
+## Several clients come in from both ends of the street at once, then go back out: nobody
+## stays stuck in front of the door or on the terrace.
+static func _entree() -> void:
+	var w := await _new_game(true, true)
+	await wait(1.0)
+	var ns: Array[Npc] = []
+	for i in 8:
+		var n := Npc.new()
+		w.npc_root.add_child(n)
+		n.setup(w, "rnd:%d" % (40 + i), "Client %d" % i, false)
+		var side := -1.0 if i % 2 == 0 else 1.0
+		n.global_position = Vector3(World.DOOR_X + side * (10.0 + i * 0.8), 0.1, World.HALF_Z + 2.0 + (i % 3) * 0.9)
+		n.state = "test"
+		ns.append(n)
+	await wait(0.3)
+	for n in ns:
+		n.go_to(w.entry_point())
+	look(w, Vector3(World.DOOR_X, 0, World.HALF_Z + 1.0), 13.0)
+	for k in 30:
+		await wait(0.5)
+		if k == 6:
+			await shot("entree_approche")
+		if k == 10:
+			await shot("entree_porte")
+		if ns.all(func(n: Npc) -> bool: return n.arrived()):
+			break
+	var inside := ns.filter(func(n: Npc) -> bool: return n.arrived()).size()
+	check(inside == ns.size(), "les %d clients sont entrés (%d)" % [ns.size(), inside])
+	for n in ns:
+		if not n.arrived():
+			print("   coincé : %s en %s vers %s" % [n.display_name, n.global_position, n._dest])
+	await shot("entree_dedans")
+	for n in ns:
+		n.go_to(w.exit_point())
+	for k in 40:
+		await wait(0.5)
+		if k == 5:
+			await shot("entree_sortie")
+		if ns.all(func(n: Npc) -> bool: return n.arrived()):
+			break
+	var out := ns.filter(func(n: Npc) -> bool: return n.arrived()).size()
+	check(out == ns.size(), "les %d clients sont ressortis (%d)" % [ns.size(), out])
+	for n in ns:
+		if not n.arrived():
+			print("   coincé : %s en %s vers %s" % [n.display_name, n.global_position, n._dest])
+
+
+## Served, he holds the money out with his free hand (the can in the other), the boss takes
+## it (the same note flies to him), the arm comes down and he goes off to drink.
+static func _paiement() -> void:
+	var w := await _new_game(true, true)
+	var tl := World.BAR_START
+	var n := Npc.new()
+	w.npc_root.add_child(n)
+	n.setup(w, "rnd:21", "Jojo", false)
+	n.global_position = tl + Vector3(0.3, 0.1, 1.0)
+	await wait(0.6)
+	var dk: String = Catalog.DRINKS.keys()[0]
+	eyes(w, tl + Vector3(0, 0.1, -0.9), n.global_position + Vector3(0, 1.2, 0))
+	await wait(0.3)
+	w.player.carry = {"kind": "canette", "drink": dk}
+	await wait(0.3)
+	n.order = dk
+	n.state = "commande"
+	var money := Game.money
+	n.hold_done(w.player, {"job": "give"})
+	await wait(0.9)
+	var p := n.avatar.skel.get_node_or_null("Paiement") as Paiement
+	check(p != null and Paiement.holds(n), "servi, il paie de la main libre")
+	check(n.avatar.glass != null, "sa canette dans l'autre main (%s)" % n.state)
+	await shot("paiement_tend")
+	if p and p.money:
+		var hand: Vector3 = p.money.global_position
+		check(hand.distance_to(n.global_position + Vector3(0, 1.0, 0)) > 0.35, "le bras est tendu (argent à %.2f m de son ventre)" % hand.distance_to(n.global_position + Vector3(0, 1.0, 0)))
+		check(Vector2(hand.x - n.global_position.x, hand.z - n.global_position.z).dot(Vector2(w.player.global_position.x - n.global_position.x, w.player.global_position.z - n.global_position.z)) > 0.0, "vers le patron")
+	var cam := Camera3D.new()
+	cam.fov = 50.0
+	w.add_child(cam)
+	var np := n.global_position
+	var tp := w.player.global_position
+	var across := Vector3(tp.z - np.z, 0, np.x - tp.x).normalized()
+	cam.global_position = np + (tp - np) * 0.3 + across * 2.8 + Vector3(0, 1.4, 0)
+	cam.look_at(np + (tp - np) * 0.3 + Vector3(0, 1.0, 0))
+	cam.current = true
+	if p and p.money:
+		var sk := n.avatar.skel
+		var sh: Vector3 = sk.global_transform * sk.get_bone_global_pose(p.moves._arm[p.side]).origin
+		var hd: Vector3 = sk.global_transform * sk.get_bone_global_pose(p.moves._hand[p.side]).origin
+		print("   épaule %s main %s (%.2f m), bras %.2f m" % [sh, hd, sh.distance_to(hd), p.moves.arm_len])
+	await shot("paiement_cote")
+	await wait(0.2)
+	await shot("paiement_cote2")
+	w.player.camera.current = true
+	var fly: Node3D = p.money if p else null
+	await wait(0.6)
+	check(Game.money >= money, "l'argent est encaissé (%d -> %d)" % [money, Game.money])
+	await wait(0.35)
+	check(fly == null or not is_instance_valid(fly) or fly.global_position.distance_to(w.player.global_position) < 2.0, "le même billet vole jusqu'au patron")
+	await wait(1.0)
+	check(not Paiement.holds(n), "puis il baisse le bras")
+	check(w.find_children("Argent", "", true, false).is_empty(), "pas d'argent resté en l'air ni de copie")
+	await shot("paiement_fini")
+	await wait(3.0)
+	check(n.global_position.distance_to(tl + Vector3(0.3, 0, 1.0)) > 0.8 or n.arrived(), "et il repart boire (%s)" % n.state)
+
+
