@@ -30,6 +30,11 @@ var _pour_tap := -1
 var _carry_view: Node3D
 var _carry_key := ""
 const MAX_GLASSES := 8
+## Cans he can hold at once (carry "canette" with "cans": [{drink, cold, id}...]): one for
+## each client who ordered, every one handed to the right one (_front_can).
+const MAX_CANS := 4
+var _next_can := 1
+var _drop: DropSpot
 
 
 func _ready() -> void:
@@ -63,6 +68,16 @@ func _ready() -> void:
 	camera.add_child(_carry_view)
 	hands = Hands.new()
 	camera.add_child(hands)
+	# [F]: the other thing to do with what he aims at (shut a fridge or a carton, carry a carton).
+	if not InputMap.has_action("secondary"):
+		InputMap.add_action("secondary")
+		var ev := InputEventKey.new()
+		ev.physical_keycode = KEY_F
+		InputMap.action_add_event("secondary", ev)
+	_drop = DropSpot.new()
+	_drop.p = self
+	_drop.top_level = true
+	add_child(_drop)
 
 
 func level() -> int:
@@ -135,6 +150,9 @@ func _physics_process(delta: float) -> void:
 	head.position.y = EYE + sin(_bob * 2.0) * 0.035
 	head.position.x = cos(_bob) * 0.02
 	avatar.locomote(flat)
+	# Cans out of the fridge warm up in his hands.
+	for c in cans_of(carry):
+		c["cold"] = maxf(0.0, float(c.get("cold", 0.0)) - delta / Frigo.WARM_TIME)
 	_update_focus()
 	_update_hold(delta, can_move)
 	_update_coins(delta)
@@ -155,6 +173,10 @@ func _target_pos(n: Node3D, a: Dictionary) -> Vector3:
 		return n.global_position + Vector3(0, minf((n as Placeable).height, 1.6) * 0.6, 0)
 	if n is Parcel:
 		return n.global_position + Vector3(0, 0.5, 0)
+	if n is Carton:
+		return (n as Carton).hold_pos()
+	if n is DropSpot:
+		return n.global_position
 	if n is Mess:
 		return n.global_position + Vector3(0, 0.05, 0)
 	return n.global_position + Vector3(0, 1.3, 0)
@@ -186,8 +208,7 @@ func _update_focus() -> void:
 			best_ang = ang
 			best_tap = t
 	if best_tap:
-		focus = best_tap
-		focus_action = best_tap.hold_action(self)
+		_set_focus(best_tap, best_tap.hold_action(self))
 		return
 	var hit := _ray_hit()
 	var wall := _ray_hit(Geo.LAYER_WORLD)
@@ -205,10 +226,9 @@ func _update_focus() -> void:
 				if n is Npc and n.ragdoll == (c as Node).get_parent():
 					cand = n
 		if cand and hit_dist < REACH + 0.3:
-			var a: Dictionary = cand.hold_action(self)
+			var a: Dictionary = _ask(cand)
 			if not a.is_empty():
-				focus = cand
-				focus_action = a
+				_set_focus(cand, a)
 				return
 	var best: Node3D = null
 	var best_a := {}
@@ -216,7 +236,7 @@ func _update_focus() -> void:
 	for n in get_tree().get_nodes_in_group("holdable"):
 		if not n.is_inside_tree() or not n.is_visible_in_tree():
 			continue
-		var a: Dictionary = n.hold_action(self)
+		var a: Dictionary = _ask(n)
 		# A client's card only shows when you look right at him, never over a machine.
 		if a.is_empty() or a.job == "info":
 			continue
@@ -248,8 +268,31 @@ func _update_focus() -> void:
 			return
 	elif world.chantier:
 		world.chantier.hide_aim()
-	focus = best
-	focus_action = best_a
+	# A carton in his arms and nothing to do with it where he looks: he puts it down there.
+	if best == null and carry_kind() in ["packs", "carton_vide", "colis"] and _drop.aim():
+		var da := _drop.hold_action(self)
+		if not da.is_empty():
+			_set_focus(_drop, da)
+			return
+	if best is Npc:
+		best_a = _ask(best)
+	_set_focus(best, best_a)
+
+
+## What [E] does on n; a client: with several cans in hand, the one he ordered goes first.
+func _ask(n: Node) -> Dictionary:
+	if n is Npc:
+		_front_can(n as Npc)
+	return n.hold_action(self)
+
+
+## The thing aimed at and what [E] does there; [F] does the "alt" one (said after it).
+func _set_focus(n: Node3D, a: Dictionary) -> void:
+	focus = n
+	if a.has("alt"):
+		a = a.duplicate()
+		a.text = "%s   ·   [F] %s" % [a.text, a.alt.text]
+	focus_action = a
 
 
 ## One press of [E] does the thing. Quick actions happen at once; longer chores (cleaning,
@@ -285,9 +328,15 @@ func _update_hold(delta: float, can_move: bool) -> void:
 	# Laying a floor: keep [E] down and sweep the floor, a square metre after the other.
 	if down and not press and focus != null and focus == world.chantier and carry_kind() == "carrelage":
 		press = true
+	if can_move and Input.is_action_just_pressed("secondary") and focus != null and is_instance_valid(focus) and focus.is_inside_tree() and focus_action.has("alt"):
+		var alt: Dictionary = focus_action.alt
+		var f := focus
+		focus = null
+		f.hold_done(self, alt)
+		return
 	if not press or focus == null or not is_instance_valid(focus) or not focus.is_inside_tree():
 		return
-	var act: Dictionary = focus.hold_action(self)
+	var act: Dictionary = _ask(focus)
 	if act.is_empty() or act.job in ["hint", "info"]:
 		return
 	if act.job == "pour":
@@ -312,9 +361,100 @@ func _complete(a: Dictionary) -> void:
 	var f := focus
 	holding = false
 	hold_t = 0.0
+	if f is Npc:
+		_front_can(f as Npc)
+	var before: Array = cans_of(carry).duplicate(true)
 	f.hold_done(self, a)
+	if a.job == "give" and not before.is_empty() and carry.is_empty():
+		_gave_can(f, before)
 	_after_done(a)
 	focus = null
+
+
+# ---------------------------------------------------------------- cans in hand
+
+## The cans in a carry (old {"kind": "canette", "drink"} too), [] for anything else.
+static func cans_of(c: Dictionary) -> Array:
+	if c.get("kind", "") != "canette":
+		return []
+	if not c.has("cans"):
+		c["cans"] = [{"drink": str(c.get("drink", "")), "cold": float(c.get("cold", 0.0)), "id": 0}]
+	return c.cans
+
+
+func _set_cans(list: Array) -> void:
+	carry = {} if list.is_empty() else {"kind": "canette", "drink": list[0].drink, "cans": list}
+
+
+## One more can in his hands, from `from` (its place on the shelf, in the carton): it flies
+## from there into his hand, next to the others.
+func add_can(can: Dictionary, from: Vector3) -> void:
+	var list: Array = cans_of(carry).duplicate(true)
+	var c := {"drink": str(can.drink), "cold": float(can.get("cold", 0.0)), "id": _next_can}
+	_next_can += 1
+	if list.is_empty():
+		take_from(from)
+	else:
+		_join_from[c.id] = from
+	list.append(c)
+	_set_cans(list)
+
+
+## A can out of his hands (that id, else the last one taken): call land_on right after, the
+## can itself flies where it goes. Returns it ({} with none).
+func pop_can(id := -1) -> Dictionary:
+	var list: Array = cans_of(carry).duplicate(true)
+	if list.is_empty():
+		return {}
+	var k := list.size() - 1
+	for i in list.size():
+		if int(list[i].get("id", -1)) == id:
+			k = i
+	var c: Dictionary = list.pop_at(k)
+	_set_cans(list)
+	return c
+
+
+## Facing a client who ordered, the can of what he wants goes first (the one Npc gives),
+## the coldest of them.
+func _front_can(n: Npc) -> void:
+	var list: Array = cans_of(carry)
+	if list.size() < 2 or n.state != "commande":
+		return
+	var best := -1
+	for i in list.size():
+		if list[i].drink == n.order and (best < 0 or float(list[i].cold) > float(list[best].cold)):
+			best = i
+	if best <= 0:
+		return
+	var c: Dictionary = list.pop_at(best)
+	list.push_front(c)
+	carry["drink"] = c.drink
+
+
+## The client took the first can: the others stay in his hands (that one flies to the
+## client's hand), and a cold one earns a tip, said out loud.
+func _gave_can(n: Node, before: Array) -> void:
+	var given: Dictionary = before[0]
+	var rest := before.slice(1)
+	if not rest.is_empty():
+		_set_cans(rest)
+		if _land_to and is_instance_valid(_land_to):
+			_land_part(_land_to, _land_reveal)
+		_land_to = null
+		_land_reveal = Callable()
+	_fresh_tip(n, float(given.get("cold", 0.0)))
+
+
+func _fresh_tip(n: Node, cold: float) -> void:
+	var tip := Frigo.tip_for(cold)
+	if tip <= 0 or not (n is Npc):
+		return
+	Game.add_money(tip, "Pourboire · bière %s" % Frigo.freshness(cold))
+	Game.tonight["pourboires_frais"] = int(Game.tonight.get("pourboires_frais", 0)) + tip
+	var line := "Glacée ! +%d €" if cold >= Frigo.ICY else "Bien fraîche ! +%d €"
+	(n as Npc).say(line % tip, UiTheme.GOLD, 2.6)
+	collect_fx((n as Npc).global_position + Vector3(0, 1.4, 0), tip)
 
 
 func _end_pour() -> void:
@@ -383,7 +523,12 @@ func take_dirty_glass() -> bool:
 
 ## Keg on the shoulder or a stack of dirty glasses, bottom of the view, like any held item.
 func _update_carry_view(delta: float) -> void:
-	var key := "%s:%s:%s:%s:%s:%s:%s:%s" % [carry_kind(), carry.get("drink", ""), carry.get("verres", carry.get("full", "")), carry.get("fill", ""), carry.get("items", ""), carry.get("entame", ""), carry.get("fin", ""), carry.get("left", "")]
+	var key := "%s:%s:%s:%s:%s:%s:%s:%s:%s" % [carry_kind(), carry.get("drink", ""), carry.get("verres", carry.get("full", "")), carry.get("fill", ""), carry.get("items", ""), carry.get("entame", ""), carry.get("fin", ""), carry.get("left", ""), carry.get("drinks", carry.get("item", ""))]
+	if carry_kind() == "canette":
+		# Which cans, not which comes first (_front_can turns them round all the time).
+		var ids: Array = cans_of(carry).map(func(c: Dictionary) -> int: return int(c.get("id", 0)))
+		ids.sort()
+		key = "canette:%s" % [ids]
 	if key != _carry_key:
 		_carry_key = key
 		var kind := carry_kind()
@@ -412,13 +557,21 @@ func _update_carry_view(delta: float) -> void:
 					g.set_fill(float(carry.get("fill", 0.9)))
 				_carry_view.add_child(g)
 			"canette":
-				var cn := Chope.make_can(_carry_view)
-				cn.rb.freeze = true
-				cn.rb.collision_layer = 0
-				cn.rb.collision_mask = 0
-				cn.set_drink(str(carry.drink))
-				cn.rb.position = Vector3(0.24, -0.36, -0.7)
-				cn.rb.rotation.y = 0.4
+				# One to four cans, each in its place in his two hands (by when he took it).
+				var list: Array = cans_of(carry).duplicate()
+				list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.get("id", 0)) < int(b.get("id", 0)))
+				for i in list.size():
+					var cn := Chope.make_can(_carry_view)
+					cn.rb.freeze = true
+					cn.rb.collision_layer = 0
+					cn.rb.collision_mask = 0
+					cn.set_drink(str(list[i].drink))
+					cn.rb.position = CAN_SPOTS[i] if list.size() > 1 else Vector3(0.24, -0.36, -0.7)
+					cn.rb.rotation.y = 0.4 - 0.3 * i
+					var cid := int(list[i].get("id", 0))
+					cn.rb.set_meta("can_id", cid)
+					if _join_from.has(cid):
+						_node_in.append([cn.rb, _join_from[cid], cn.rb.position, 0.0])
 			"packs":
 				var all: Array = []
 				for d: String in carry.get("items", {}):
@@ -444,6 +597,37 @@ func _update_carry_view(delta: float) -> void:
 							var inside := m.get_node("Canettes")
 							for ci in Catalog.PACK - int(ent.left):
 								inside.get_child(ci).visible = false
+							_pack_open = 1.0 if ent.get("open", true) else 0.0
+							Supermarche.open_pack(m, _pack_open)
+						if _join_from.has("top"):
+							_node_in.append([m, _join_from.top, m.position, 0.0])
+			"carton_vide":
+				# The empty cartons, open, flat on one another: for the bin.
+				var drinks: Array = carry.get("drinks", ["kro"])
+				_top_pack = null
+				for k in drinks.size():
+					var m := Carton.box_model(str(drinks[k]), 0.6)
+					var cans_in := m.get_node_or_null("Canettes")
+					if cans_in:
+						cans_in.visible = false
+					Supermarche.open_pack(m, 1.0)
+					m.position = Vector3(0.42, -1.05 + k * 0.36, -1.0)
+					m.rotation.y = -0.3 + 0.06 * (k % 2)
+					_carry_view.add_child(m)
+					_top_pack = m
+				if _join_from.has("top") and _top_pack:
+					_node_in.append([_top_pack, _join_from.top, _top_pack.position, 0.0])
+			"colis":
+				# A delivered box in his arms, its name on it.
+				var it := Catalog.item(str(carry.item))
+				var bx := Node3D.new()
+				bx.position = Vector3(0.3, -0.85, -1.05)
+				bx.rotation.y = -0.2
+				Geo.box(bx, Vector3(0.6, 0.48, 0.6), Vector3(0, 0.24, 0), Geo.std(Color(0.72, 0.55, 0.36)))
+				Geo.box(bx, Vector3(0.12, 0.486, 0.606), Vector3(0, 0.24, 0), Geo.std(Color(0.85, 0.75, 0.5)))
+				var lb := Geo.label(bx, it.get("name", "?"), Vector3(0, 0.3, 0.31), 30, Color(0.2, 0.12, 0.08), 0.0, 0)
+				lb.pixel_size = 0.003
+				_carry_view.add_child(bx)
 			"carrelage":
 				# A box of tiles, a sample tile on top.
 				var it := Catalog.item("carton:" + str(carry.fin))
@@ -477,6 +661,7 @@ func _update_carry_view(delta: float) -> void:
 			_fly_in_from(_take_from if _take_from is Vector3 else _handoff_pos())
 		_take_from = null
 		_land_to = null
+		_join_from.clear()
 	_open_top_pack(delta)
 	var sway := Vector3(sin(_bob) * 0.012, absf(cos(_bob)) * -0.015, 0.0)
 	_carry_base = _carry_base.lerp(sway, minf(1.0, delta * 8.0))
@@ -510,14 +695,133 @@ var _take_from = null             # where what he takes really comes from (take_
 func land_on(n: Node3D, reveal := Callable()) -> void:
 	if n == null or not is_instance_valid(n):
 		return
+	if carry_kind() != "":
+		# Only part of what he holds goes (one can of several, the top carton): that one flies.
+		_land_part(n, reveal)
+		return
 	_land_to = n
 	_land_reveal = reveal
 	n.visible = false
 
 
-## What he just took was at `p` (the can's place on the shelf…): it flies from there.
+## What he just took was at `p` (the can's place on the shelf…): it flies from there, on top
+## of what he already holds if he held something.
 func take_from(p: Vector3) -> void:
-	_take_from = p
+	if _carry_was == "" or _carry_was != carry_kind():
+		_take_from = p
+	else:
+		_join_from["top"] = p
+
+
+## Where the cans stand in his hands, the first two one in each, then two more beside them.
+const CAN_SPOTS := [Vector3(0.3, -0.5, -0.72), Vector3(-0.3, -0.5, -0.72), Vector3(0.5, -0.56, -0.86), Vector3(-0.5, -0.56, -0.86)]
+var _join_from := {}      # can id or "top" -> where the thing joining his load comes from
+var _node_in: Array = []  # [node, from (world), its place in his hands, t]: joining his load
+
+
+## The thing of his load that just left it (the can no longer in carry, the top carton) flies
+## onto n and becomes it.
+func _land_part(n: Node3D, reveal: Callable) -> void:
+	var gone: Node3D = null
+	if carry_kind() == "canette":
+		var ids := {}
+		for c in cans_of(carry):
+			ids[int(c.get("id", 0))] = true
+		for ch in _carry_view.get_children():
+			if ch.has_meta("can_id") and not ids.has(int(ch.get_meta("can_id"))):
+				gone = ch
+				break
+	elif carry_kind() in ["packs", "carton_vide"] and is_instance_valid(_top_pack):
+		gone = _top_pack
+		_top_pack = null
+	if gone == null:
+		if reveal.is_valid():
+			reveal.call()
+		else:
+			n.visible = true
+		return
+	n.visible = false
+	_send(gone, n, reveal)
+
+
+## One node of his view goes to the world and flies onto dest, which it becomes.
+func _send(v: Node3D, dest: Node3D, reveal: Callable) -> void:
+	var tr := v.global_transform
+	v.get_parent().remove_child(v)
+	world.add_child(v)
+	v.global_transform = tr
+	var off := Transform3D.IDENTITY
+	var vis := v.get_node_or_null("Canette") as Node3D
+	if vis and dest.get_node_or_null("Canette") == null:
+		off = vis.transform.affine_inverse()
+	_flying_off.append([v, tr, Vector3.ZERO, 0.0, 0.0, false, dest, off, reveal])
+
+
+## Hands for what he holds (two cans or more: both fists).
+func _hand_kind() -> String:
+	if carry_kind() == "canette" and cans_of(carry).size() > 1:
+		return "canettes"
+	return carry_kind()
+
+
+## The beer of the carton on top of those in his arms (the opened one, else the last).
+func top_pack_drink() -> String:
+	var ent: Dictionary = carry.get("entame", {})
+	var items: Dictionary = carry.get("items", {})
+	if not ent.is_empty() and items.has(ent.drink):
+		return ent.drink
+	return items.keys()[items.size() - 1] if not items.is_empty() else ""
+
+
+## Puts the top carton (or the box) in his arms down at `at`, the way he faces: the very one
+## flies there.
+func put_down(at: Vector3) -> void:
+	match carry_kind():
+		"packs":
+			var c: Dictionary = carry.duplicate(true)
+			var items: Dictionary = c.get("items", {})
+			var d := top_pack_drink()
+			if d == "":
+				return
+			var ent: Dictionary = c.get("entame", {})
+			var box: Carton
+			if not ent.is_empty() and ent.drink == d:
+				box = Carton.make(d, int(ent.left), bool(ent.get("open", true)))
+				c.erase("entame")
+			else:
+				box = Carton.make(d, Catalog.PACK, false)
+			items[d] = int(items[d]) - 1
+			if int(items[d]) <= 0:
+				items.erase(d)
+			c["items"] = items
+			_put(box, at)
+			carry = c if not items.is_empty() else {}
+			land_on(box)
+			if Game.tutorial_step == 1:
+				Game.tutorial_step = 2
+		"carton_vide":
+			var drinks: Array = (carry.get("drinks", ["kro"]) as Array).duplicate()
+			var bd := str(drinks.pop_back())
+			var box := Carton.make(bd, 0, true, 0.0 if Catalog.DRINKS.has(bd) else 0.75)
+			_put(box, at)
+			carry = {} if drinks.is_empty() else {"kind": "carton_vide", "n": drinks.size(), "drinks": drinks}
+			land_on(box)
+		"colis":
+			var pc := Parcel.create(str(carry.item))
+			pc.unpacked.connect(world._on_unpacked.bind(pc))
+			world.parcel_root.add_child(pc)
+			pc.global_position = at
+			pc.rotation.y = rotation.y
+			carry = {}
+			land_on(pc)
+	Sfx.play_at("thud", at, 1.5, -10.0)
+	Frigo.recount(get_tree())
+
+
+func _put(box: Node3D, at: Vector3) -> void:
+	world.add_child(box)
+	box.global_position = at
+	box.rotation.y = rotation.y
 
 
 ## Where the thing he takes comes from, or goes to: what he aims at (or aimed at a moment
@@ -595,6 +899,22 @@ func _fly_carry(delta: float) -> void:
 		_carry_view.rotation = Vector3(0, 0, _fly_rot * e)
 	elif _carry_view.rotation != Vector3.ZERO:
 		_carry_view.rotation = Vector3.ZERO
+	# A can, a carton joining what he already holds: from its place to its own in his hands.
+	for k in range(_node_in.size() - 1, -1, -1):
+		var e: Array = _node_in[k]
+		var nd: Node3D = e[0] if is_instance_valid(e[0]) else null
+		if nd == null or nd.get_parent() != _carry_view:
+			_node_in.remove_at(k)
+			continue
+		e[3] = float(e[3]) + delta / FLY_TIME
+		var t: float = minf(1.0, e[3])
+		var ee := t * t * (3.0 - 2.0 * t)
+		var src := _carry_view.to_local(e[1])
+		src.z = minf(src.z, 0.0)
+		nd.position = src.lerp(e[2], ee) + Vector3(0, sin(ee * PI) * 0.1, 0)
+		if t >= 1.0:
+			nd.position = e[2]
+			_node_in.remove_at(k)
 	for k in range(_flying_off.size() - 1, -1, -1):
 		var f: Array = _flying_off[k]
 		var n: Node3D = f[0]
@@ -640,12 +960,13 @@ var _top_pack: Node3D
 var _pack_open := 0.0
 
 
-## Aiming at the fridge with packs: the top one opens, its cans ready to go in.
+## The top carton in his arms, open or shut as he left it.
 func _open_top_pack(delta: float) -> void:
 	if not is_instance_valid(_top_pack):
 		_pack_open = 0.0
 		return
-	var want := 1.0 if (focus is BarPoint and (focus as BarPoint).kind == "glaciere") or carry.has("entame") else 0.0
+	# Open only if he opened it (Carton, or emptying it into a fridge): never by itself.
+	var want := 1.0 if carry.has("entame") and carry.entame.get("open", true) else 0.0
 	_pack_open = move_toward(_pack_open, want, delta * 3.0)
 	Supermarche.open_pack(_top_pack, _pack_open)
 
@@ -672,7 +993,7 @@ func _update_hands(delta: float, can_move: bool, speed: float) -> void:
 	if can_move and not holding and carry_kind() == "" and Input.is_action_just_pressed("click"):
 		if hands.punch():
 			Sfx.play("flutter", randf_range(1.4, 1.7), -14.0)
-	if hands.update(delta, carry_kind(), clampf(speed / 6.0, 0.0, 1.0)):
+	if hands.update(delta, _hand_kind(), clampf(speed / 6.0, 0.0, 1.0)):
 		_punch_lands()
 
 
@@ -726,3 +1047,39 @@ func _update_coins(delta: float) -> void:
 		else:
 			keep.append(c)
 	_coins = keep
+
+
+## Where he puts down the carton in his arms: the floor, a table, the top of a fridge… the
+## surface he aims at (Player._update_focus), within reach.
+class DropSpot extends Node3D:
+	var p: Player
+
+	func aim() -> bool:
+		var hit := p._ray_hit(Geo.LAYER_WORLD)
+		if hit.is_empty() or (hit.normal as Vector3).y < 0.7:
+			return false
+		if p.aim_origin().distance_to(hit.position) > Player.REACH:
+			return false
+		global_position = hit.position
+		return true
+
+	func hold_action(_actor: Node) -> Dictionary:
+		match p.carry_kind():
+			"packs":
+				if not (p.carry.get("due", {}) as Dictionary).is_empty():
+					return {"text": "Paie d'abord tes packs à la caisse", "job": "hint", "time": 1.0}
+				var d := p.top_pack_drink()
+				if d == "":
+					return {}
+				return {"text": "Poser le carton de %s" % Catalog.DRINKS[d].marque, "job": "poser", "time": 0.0}
+			"carton_vide":
+				return {"text": "Poser le carton vide", "job": "poser", "time": 0.0}
+			"colis":
+				return {"text": "Poser le colis", "job": "poser", "time": 0.0}
+		return {}
+
+	func hold_done(_actor: Node, _a: Dictionary) -> void:
+		p.put_down(global_position)
+
+	func hold_pos() -> Vector3:
+		return global_position

@@ -59,15 +59,45 @@ func hold_action(actor: Node) -> Dictionary:
 		if actor.get("carry") != null and not actor.carry.is_empty():
 			return {"text": "Tu as déjà les mains prises", "job": "hint", "time": 1.0}
 		return {"text": "Prendre le %s" % Catalog.item(item_id).name.to_lower(), "time": 0.8, "job": "parcel", "verb": "Portage"}
-	return {"text": "Déballer : %s" % Catalog.item(item_id).get("name", "?"), "time": 1.3, "job": "parcel", "verb": "Déballage"}
+	var a := {"text": "Déballer : %s" % Catalog.item(item_id).get("name", "?"), "time": 1.3, "job": "parcel", "verb": "Déballage"}
+	if actor.get("carry") != null and actor.carry.is_empty():
+		a["alt"] = {"text": "Porter le colis", "job": "colis_porter"}
+	return a
 
 
-func hold_done(_actor: Node, _action: Dictionary) -> void:
+## A delivery box (not a keg, not tiles): what is inside comes out, the box stays there, open
+## and empty, a Carton to take to the bin.
+func _is_box() -> bool:
+	var it := Catalog.item(item_id)
+	return not it.has("drink") and it.get("kind", "") != "chantier"
+
+
+func box_side() -> float:
+	return 1.15 if Catalog.item(item_id).get("kind", "") == "attraction" else 0.75
+
+
+func hold_done(actor: Node, action: Dictionary) -> void:
 	remove_from_group("holdable")
 	remove_from_group("parcel")
+	if action.job == "colis_porter":
+		# In his arms as it is, to put down somewhere else (Player.put_down).
+		actor.carry = {"kind": "colis", "item": item_id}
+		actor.take_from(global_position + Vector3(0, 0.4, 0))
+		queue_free()
+		return
 	Sfx.play_at("paper", global_position)
 	_burst()
 	unpacked.emit(item_id, global_position)
+	if _is_box():
+		# The same box, opened: its flaps lift, nothing in it any more.
+		var box := Carton.make("", 0, true, box_side())
+		var w := get_parent()
+		while w and not (w is World):
+			w = w.get_parent()
+		(w if w else get_parent()).add_child(box)
+		box.global_transform = global_transform
+		queue_free()
+		return
 	var tw := create_tween()
 	tw.tween_property(self, "scale", Vector3(1.3, 0.05, 1.3), 0.25).set_trans(Tween.TRANS_BACK)
 	tw.tween_callback(queue_free)

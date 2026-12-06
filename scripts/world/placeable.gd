@@ -261,6 +261,9 @@ func _make_smoke() -> GPUParticles3D:
 # ---------------------------------------------------------------- hold actions
 
 func hold_action(actor: Node) -> Dictionary:
+	var fr := frigo()
+	if fr:
+		return fr.hold_action(actor)
 	if data.get("junk", false):
 		var r: String = actor.get("role") if actor.get("role") != null else "patron"
 		if r == "patron":
@@ -268,6 +271,9 @@ func hold_action(actor: Node) -> Dictionary:
 		return {}
 	if data.get("kind", "") == "trash" and actor.get("carry") != null and actor.carry.get("kind", "") == "fut" and not actor.carry.get("full", true):
 		return {"text": "Jeter le fût vide", "time": 0.8, "job": "jeter", "verb": "Poubelle"}
+	if data.get("kind", "") == "trash" and actor.get("carry") != null and actor.carry.get("kind", "") == "carton_vide":
+		var n := int(actor.carry.get("n", 1))
+		return {"text": "Jeter %s" % ("le carton vide" if n <= 1 else "les %d cartons vides" % n), "time": 0.0, "job": "jeter", "verb": "Poubelle"}
 	if not is_attraction():
 		return {}
 	var role: String = actor.get("role") if actor.get("role") != null else "patron"
@@ -295,6 +301,10 @@ func hold_action(actor: Node) -> Dictionary:
 
 
 func hold_done(actor: Node, action: Dictionary) -> void:
+	var fr := frigo()
+	if fr:
+		fr.hold_done(actor, action)
+		return
 	match action.job:
 		"play", "duel":
 			var hud: Hud = actor.world.hud if actor.get("world") else null
@@ -359,7 +369,21 @@ func _process(delta: float) -> void:
 		Sfx.play_at("blip", global_position, randf_range(2.0, 3.0), -14.0)
 
 
+## The fridge it is (petit_frigo, grand_frigo), else null.
+func frigo() -> Frigo:
+	return model.get_node_or_null("Frigo") as Frigo if model else null
+
+
 func save_data() -> Dictionary:
+	var fr := frigo()
+	if fr:
+		var d := _save_base()
+		d["frigo"] = fr.save_cans()
+		return d
+	return _save_base()
+
+
+func _save_base() -> Dictionary:
 	return {"id": id, "x": snappedf(position.x, 0.01), "y": snappedf(position.y, 0.01), "z": snappedf(position.z, 0.01), "r": snappedf(rotation.y, 0.001), "lv": level, "cash": cash, "wear": snappedf(wear, 0.1), "broken": broken, "rel": reliability, "rec": record, "rec_who": record_who}
 
 
@@ -370,6 +394,8 @@ func load_data(d: Dictionary) -> void:
 	reliability = float(d.get("rel", 1.0))
 	record = int(d.get("rec", 0))
 	record_who = str(d.get("rec_who", ""))
+	if frigo() and d.has("frigo"):
+		frigo().load_cans(d.frigo)
 	_show_record()
 	_refresh()
 

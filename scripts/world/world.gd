@@ -395,6 +395,7 @@ func _load_layout(d: Dictionary) -> void:
 		p.load_data(pd)
 	for md in d.get("mess", []):
 		spawn_mess(md.k, Vector3(md.x, md.y, md.z))
+	Carton.load_all(self, d.get("cartons", null), BAR_START)
 
 
 func layout_data() -> Dictionary:
@@ -406,7 +407,7 @@ func layout_data() -> Dictionary:
 	for m in mess_root.get_children():
 		if m is Mess and m.is_in_group("mess"):
 			mess.append({"k": m.kind, "x": snappedf(m.position.x, 0.01), "y": snappedf(m.position.y, 0.01), "z": snappedf(m.position.z, 0.01)})
-	return {"structure": structure.save_data(), "placed": placed, "mess": mess}
+	return {"structure": structure.save_data(), "placed": placed, "mess": mess, "cartons": Carton.save_all(self)}
 
 
 func save_game() -> void:

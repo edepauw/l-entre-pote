@@ -1623,75 +1623,139 @@ static func _chantier() -> void:
 	check(Game.wall_finish.values().has("fleuri"), "le mur est tapissé")
 
 
-## Taking and putting down: the can flies from the fridge into his hand, and back.
+## Cartons put down by the bar, as the boss does it: n cans of each drink (packs of 6).
+static func _stock(w: World, cans: Dictionary, at := World.BAR_START + Vector3(-1.3, 0, -0.3)) -> void:
+	var k := 0
+	for d in cans:
+		var n := int(cans[d])
+		while n > 0:
+			var c := Carton.make(d, mini(n, Catalog.PACK), true)
+			w.add_child(c)
+			c.global_position = at + Vector3(-(k / 2) * 0.75, 0, (k % 2) * 0.5)
+			n -= Catalog.PACK
+			k += 1
+	Frigo.recount(w.get_tree())
+
+
+## Cartons: put down where he aims, they stay shut until he opens them ([E]) and shuts them
+## ([F]); he takes up to 4 cans, gives each client the one he ordered (each can flies to the
+## client's hand), a cold one earns a tip; the empty carton goes to the bin. A delivered box
+## stays there, open and empty, once unpacked.
 static func _prendre() -> void:
 	var w := await _new_game(true, true)
-	var b := Bar.of(w)
-	var fp: Vector3 = b._cooler.global_position
-	var fwd := -b._cooler.global_basis.z
-	eyes(w, fp + fwd * 1.3, fp + Vector3(0, 0.6, 0))
+	var pl: Player = w.player
+	var ids: Array = Catalog.DRINKS.keys()
+	var d0: String = ids[0]
+	var d1: String = ids[1]
+	var tl := World.BAR_START
+	pl.carry = {"kind": "packs", "items": {d0: 1, d1: 1}, "due": {}}
+	eyes(w, tl + Vector3(-1.5, 0, -2.4), tl + Vector3(-1.5, 0, -1.0))
 	await wait(0.5)
-	Game.cans = {Catalog.DRINKS.keys()[0]: 6}
-	b.refresh()
-	await wait(0.2)
-	var cp := b._cooler_point
-	var taken := b._can_shown.count("")
-	b.point_done(cp, w.player, {"job": "canette"})
-	check(w.player.carry_kind() == "canette", "canette prise au frigo")
-	check(b._can_shown.count("") == taken + 1, "une place vide sur l'étagère")
-	var src: Vector3 = b.last_taken
-	await w.get_tree().process_frame
-	var v0: Vector3 = (w.player._carry_view.get_child(0) as Node3D).global_position
-	var f0: float = w.player._fly_in
-	var cam: Camera3D = w.player.camera
-	var dd := cam.to_local(v0).distance_to(cam.to_local(src))
-	check(dd < 0.15 + (1.0 - f0) * 1.5, "elle part de sa place sur l'étagère (%.2f m, vol %.2f)" % [dd, f0])
-	await shot("prendre_vol")
+	check(pl.focus is Player.DropSpot and pl.focus_action.get("job", "") == "poser", "viser le sol : poser le carton (%s)" % pl.focus_action.get("text", "rien"))
+	await shot("carton_poser_vise")
+	var top := pl.top_pack_drink()
+	pl._complete(pl.focus_action)
+	await wait(0.6)
+	var boxes := w.get_tree().get_nodes_in_group("carton")
+	check(boxes.size() == 1, "un carton par terre (%d)" % boxes.size())
+	var box: Carton = boxes[0] if boxes.size() > 0 else null
+	if box == null:
+		return
+	check(box.drink == top and box.left == 6 and not box.open, "plein et fermé")
+	check(pl.carry_kind() == "packs" and Supermarche.packs_in(pl.carry) == 1, "l'autre carton reste en main")
+	check(int(Game.cans.get(top, 0)) == 6, "le bar compte ses 6 canettes (%s)" % str(Game.cans))
+	pl.carry = {}
+	await wait(1.0)
+	check(not box.open, "il ne s'ouvre pas tout seul")
+	await shot("carton_ferme")
+	var a: Dictionary = box.hold_action(pl)
+	check(a.get("job", "") == "c_ouvrir" and a.get("alt", {}).get("job", "") == "c_porter", "[E] ouvrir, [F] porter")
+	box.hold_done(pl, a)
+	await wait(0.6)
+	await shot("carton_ouvert")
+	a = box.hold_action(pl)
+	check(a.get("job", "") == "c_canette" and a.get("alt", {}).get("job", "") == "c_fermer", "ouvert : [E] canette, [F] fermer")
+	for i in 4:
+		box.hold_done(pl, box.hold_action(pl))
+		await wait(0.12)
+	check(Player.cans_of(pl.carry).size() == 4, "4 canettes en main (%d)" % Player.cans_of(pl.carry).size())
+	check(box.hold_action(pl).get("job", "") != "c_canette", "pas une cinquième (%s)" % box.hold_action(pl).get("text", ""))
 	await wait(0.5)
-	await shot("prendre_main")
-	# Back in the fridge: the very can in his hand lands on a shelf place, no double.
-	b.point_done(cp, w.player, {"job": "can_back"})
-	var sk: int = b.last_slot
-	var slot := b._cans.get_node("c%d" % sk) as Node3D
-	await wait(0.05)
-	check(w.player._flying_off.size() == 1, "la canette posée vole")
-	check(not slot.visible, "sa place reste vide tant qu'elle vole (pas de deuxième canette)")
-	await shot("poser_vol")
-	var fl: Node3D = w.player._flying_off[0][0] if w.player._flying_off.size() > 0 else null
-	var last := Vector3.ZERO
-	for i in 30:
-		if is_instance_valid(fl):
-			last = fl.global_position
-		await wait(0.02)
-	check(w.player._flying_off.is_empty(), "elle a atterri")
-	check(slot.visible, "et c'est elle qui est dans le frigo")
-	check(last.distance_to(slot.global_position) < 0.12, "pile à sa place (%.2f m)" % last.distance_to(slot.global_position))
-	await shot("poser_frigo")
-	# Handed to a client: the can in his hand is the one that lands in the client's hand.
-	var n := Npc.new()
-	w.npc_root.add_child(n)
-	n.setup(w, "rnd:7", "Dédé", false)
-	n.global_position = fp + fwd * 1.3 + w.player.aim_dir() * Vector3(1, 0, 1) * 1.0
+	check(pl._carry_view.get_child_count() == 4, "on les voit toutes les 4 (%d)" % pl._carry_view.get_child_count())
+	await shot("carton_4_canettes")
+	# Two clients, two orders: each gets his own beer, the can in hand flies to him.
+	pl.carry = {}
 	await wait(0.4)
-	var dk: String = Catalog.DRINKS.keys()[0]
-	w.player.carry = {"kind": "canette", "drink": dk}
+	pl.add_can({"drink": d1, "cold": 0.0}, box.hold_pos())
+	pl.add_can({"drink": d0, "cold": 0.95}, box.hold_pos())
+	pl.add_can({"drink": d1, "cold": 0.0}, box.hold_pos())
 	await wait(0.5)
-	n.order = dk
-	n.state = "commande"
-	n.hold_done(w.player, {"job": "give"})
+	var ns: Array = []
+	for k in 2:
+		var n := Npc.new()
+		w.npc_root.add_child(n)
+		n.setup(w, "rnd:%d" % (7 + k), "Client %d" % k, false)
+		n.global_position = tl + Vector3(-0.6 + k * 1.2, 0.1, -2.6)
+		ns.append(n)
+	await wait(0.5)
+	ns[0].order = d0
+	ns[1].order = d1
+	for n in ns:
+		n.state = "commande"
+	eyes(w, tl + Vector3(0, 0, -4.2), tl + Vector3(0, 1.2, -2.6))
+	var money := Game.money
+	pl.focus = ns[0]
+	pl._complete(pl._ask(ns[0]))
 	await wait(0.05)
-	var crb: Node3D = n._glass.rb if n._glass else null
-	check(crb != null and not crb.visible, "la canette du client reste cachée tant que la mienne vole")
-	var fl2: Node3D = w.player._flying_off[0][0] if w.player._flying_off.size() > 0 else null
-	var last2 := Vector3.ZERO
-	var gap := 9.0
-	for i in 30:
-		if is_instance_valid(fl2) and crb:
-			last2 = fl2.global_position
-			gap = last2.distance_to(crb.global_position)
-		await wait(0.02)
-	check(crb != null and crb.visible, "puis c'est elle qu'il a en main")
-	check(gap < 0.15, "elle arrive dans sa main (%.2f m)" % gap)
+	check(ns[0].state != "commande", "le premier a eu sa %s (%s)" % [d0, ns[0].state])
+	var rest: Array = Player.cans_of(pl.carry)
+	check(rest.size() == 2 and rest.all(func(c): return c.drink == d1), "il reste les 2 %s en main" % d1)
+	check(pl._flying_off.size() == 1, "c'est la canette de la main qui vole vers lui")
+	var crb: Node3D = ns[0]._glass.rb if ns[0]._glass else null
+	check(crb != null and not crb.visible, "sa canette reste cachée tant que la mienne vole")
+	await shot("donner_vol")
+	await wait(0.8)
+	check(crb != null and crb.visible, "puis il l'a en main")
+	check(Game.money >= money + 2, "glacée : pourboire en plus (%d €)" % (Game.money - money))
+	await shot("donner_fraiche")
+	ns[1].state = "commande"
+	pl.focus = ns[1]
+	pl._complete(pl._ask(ns[1]))
+	await wait(0.6)
+	check(ns[1].state != "commande" and Player.cans_of(pl.carry).size() == 1, "le second a la sienne, une reste en main (%s, %d, %s)" % [ns[1].state, Player.cans_of(pl.carry).size(), pl.focus_action.get("text", "")])
+	# The empty carton: picked up, thrown in the bin.
+	pl.carry = {}
+	box.left = 0
+	box.refresh()
+	await wait(0.3)
+	a = box.hold_action(pl)
+	check(a.get("job", "") == "c_vide", "carton vide : le prendre (%s)" % a.get("text", ""))
+	box.hold_done(pl, a)
+	await wait(0.5)
+	check(pl.carry_kind() == "carton_vide", "le carton vide en main")
+	await shot("carton_vide_main")
+	var bin := w.place_item("poubelle", tl + Vector3(-2.5, 0, -2.5), 0.0, 0)
+	a = bin.hold_action(pl)
+	check(a.get("job", "") == "jeter", "à la poubelle (%s)" % a.get("text", ""))
+	bin.hold_done(pl, a)
+	await wait(0.5)
+	check(pl.carry.is_empty(), "jeté")
+	# A delivery: unpacked, its box stays there, open and empty.
+	var pc := Parcel.create("plante")
+	pc.unpacked.connect(w._on_unpacked.bind(pc))
+	w.parcel_root.add_child(pc)
+	pc.global_position = tl + Vector3(-1.5, 0, -1.5)
+	await wait(0.3)
+	a = pc.hold_action(pl)
+	check(a.get("alt", {}).get("job", "") == "colis_porter", "un colis se porte aussi ([F])")
+	pc.hold_done(pl, {"job": "parcel"})
+	await wait(0.6)
+	w.builder.cancel_place()
+	var empties := w.get_tree().get_nodes_in_group("carton").filter(func(c): return c.drink == "")
+	check(empties.size() == 1, "le carton du colis reste là, vide")
+	eyes(w, tl + Vector3(-1.5, 0, -3.2), tl + Vector3(-1.5, 0.3, -1.5))
+	await wait(0.8)
+	await shot("colis_vide")
 
 
 ## No place left at a table: the client takes his can at the bar and goes off with it.
@@ -1724,45 +1788,91 @@ static func _route() -> void:
 		check(w.player.global_position.y > -0.3, "debout sur la route à z=%.1f (y=%.2f)" % [z, w.player.global_position.y])
 
 
-## The little fridge behind the camping table: the cans on its shelves, its door open while
-## the boss aims at it.
+## The fridges: bought and put anywhere, aimed at anywhere on them; the boss opens and shuts
+## them himself, takes cans out (the coldest first), empties his cartons into them.
 static func _frigo() -> void:
 	var w := await _new_game(true, true)
+	var pl: Player = w.player
 	var ids: Array = Catalog.DRINKS.keys()
-	Game.cans = {ids[0]: 12, ids[1]: 9}
-	var b := Bar.of(w)
-	b.refresh()
-	var fp: Vector3 = b._cooler.global_position
-	var fwd := -b._cooler.global_basis.z
-	eyes(w, fp + fwd * 1.4 + Vector3(0.3, 0, 0), fp + Vector3(0, 0.45, 0))
+	var tl := World.BAR_START
+	var p := w.place_item("petit_frigo", tl + Vector3(-1.6, 0, -0.4), 0.0, 0)
+	var fr := p.frigo()
+	check(fr != null, "le petit frigo est un frigo")
+	if fr == null:
+		return
+	for i in 6:
+		fr.put({"drink": ids[0], "cold": 0.8})
+	for i in 6:
+		fr.put({"drink": ids[1], "cold": 0.2})
 	await wait(0.6)
+	Frigo.recount(w.get_tree())
+	check(int(Game.cans.get(ids[0], 0)) == 6, "le bar compte les canettes du frigo")
+	var fp := p.global_position
+	# Aimed at its top corner, not its middle.
+	eyes(w, fp + Vector3(0.25, 0, -1.5), fp + Vector3(0.38, 1.15, -0.2))
+	await wait(0.4)
+	check(pl.focus == p and pl.focus_action.get("job", "") == "frigo_ouvrir", "visé dans le coin : ouvrir (%s)" % pl.focus_action.get("text", "rien"))
 	await shot("frigo_ferme")
-	b._door_hold = 5.0
+	pl._complete(pl.focus_action)
 	await wait(1.0)
+	check(fr.open, "ouvert")
+	await wait(1.0)
+	check(fr.open, "et il reste ouvert")
 	await shot("frigo_ouvert")
-	eyes(w, fp + fwd * 2.2 + Vector3(-1.0, 0.6, 0), fp + Vector3(0, 0.4, 0.4))
-	await wait(0.3)
-	await shot("frigo_table")
-	check(b._cans.get_children().filter(func(c): return c.visible).size() == 21, "21 canettes dans le frigo")
-	# Two packs in his arms at the fridge: the top one opens, its cans fly to the shelves.
-	Game.cans = {ids[0]: 6}
-	b.refresh()
-	b._door_hold = 0.0
-	await wait(1.0)
-	w.player.carry = {"kind": "packs", "items": {ids[0]: 1, ids[1]: 1}, "due": {}}
-	eyes(w, fp + fwd * 1.5 + Vector3(0.2, 0, 0), b._cooler_point.global_position)
-	await wait(1.2)
-	await shot("frigo_carton")
-	var a: Dictionary = b._cooler_point.hold_action(w.player)
-	check(a.get("job", "") == "ranger", "ranger les packs (%s)" % a.get("text", ""))
-	b._cooler_point.hold_done(w.player, a)
+	var a: Dictionary = fr.hold_action(pl)
+	check(a.get("job", "") == "canette" and a.get("alt", {}).get("job", "") == "frigo_fermer", "[E] prendre, [F] fermer (%s)" % a.get("text", ""))
+	for i in 3:
+		fr.hold_done(pl, fr.hold_action(pl))
+		await wait(0.1)
+	check(Player.cans_of(pl.carry).size() == 3, "3 canettes en main")
+	check(float(Player.cans_of(pl.carry)[0].cold) >= 0.7, "les plus fraîches d'abord")
+	await wait(0.4)
+	await shot("frigo_3_canettes")
+	pl.carry = {}
+	# Two cartons in his arms: emptied into it, the empty one stays in his hands.
+	pl.carry = {"kind": "packs", "items": {ids[0]: 1, ids[1]: 1}, "due": {}}
+	eyes(w, fp + Vector3(0.2, 0, -1.5), fp + Vector3(0, 0.7, 0))
 	await wait(0.6)
+	a = fr.hold_action(pl)
+	check(a.get("job", "") == "ranger", "ranger les cartons (%s)" % a.get("text", ""))
+	var before := fr.count()
+	fr.hold_done(pl, a)
+	await wait(0.7)
 	await shot("frigo_vol")
-	check(w.player.carry.get("kind", "") == "packs" and w.player.carry.has("entame"), "le carton ouvert reste en main pendant qu'on le vide")
-	await wait(3.0)
+	await wait(4.0)
+	check(fr.count() == before + 12, "12 canettes rangées (%d)" % (fr.count() - before))
+	check(pl.carry_kind() == "carton_vide", "le dernier carton vide reste en main (%s)" % pl.carry_kind())
+	check(w.get_tree().get_nodes_in_group("carton").size() == 1, "le premier est tombé à ses pieds")
 	await shot("frigo_range")
-	check(w.player.carry.is_empty(), "les deux cartons vidés")
-	check(b._cans.get_children().filter(func(c): return c.visible).size() == 18, "18 canettes rangées")
+	pl.carry = {}
+	fr.hold_done(pl, {"job": "frigo_fermer"})
+	await wait(1.2)
+	check(not fr.open, "refermé")
+	await shot("frigo_referme")
+	# The big chest: more room, colder.
+	var g := w.place_item("grand_frigo", tl + Vector3(1.7, 0, 1.6), 0.0, 0)
+	var gf := g.frigo()
+	check(gf != null and gf.cap() > fr.cap(), "le grand frigo tient plus")
+	if gf == null:
+		return
+	for i in 30:
+		gf.put({"drink": ids[i % 3], "cold": 1.0})
+	eyes(w, g.global_position + Vector3(0.3, 0, -1.5), g.global_position + Vector3(0.8, 0.7, -0.25))
+	await wait(0.4)
+	check(pl.focus == g and pl.focus_action.get("job", "") == "frigo_ouvrir", "le grand aussi, visé au bord (%s)" % pl.focus_action.get("text", "rien"))
+	await shot("grand_frigo_ferme")
+	look(w, g.global_position, 2.6, PI * 0.7)
+	await wait(0.2)
+	await shot("grand_frigo_cote")
+	w.player.camera.current = true
+	gf.hold_done(pl, {"job": "frigo_ouvrir"})
+	await wait(1.2)
+	await shot("grand_frigo_ouvert")
+	look(w, g.global_position, 3.0, PI)
+	await wait(0.2)
+	await shot("grand_frigo_vue")
+	w.player.camera.current = true
+	check(Frigo.tip_for(1.0) == 2 and Frigo.tip_for(0.5) == 1 and Frigo.tip_for(0.0) == 0, "glacée +2 €, fraîche +1 €, tiède rien")
 
 
 ## Tables bring people: the first day's camping table holds three, they order from their
@@ -1770,7 +1880,7 @@ static func _frigo() -> void:
 static func _tables() -> void:
 	var w := await _new_game(true, true)
 	check(w.table_places() == 3, "la table de camping fait 3 places (%d)" % w.table_places())
-	Game.cans = {"kro": 12}
+	_stock(w, {"kro": 12})
 	Game.money = 200
 	Bar.of(w).refresh()
 	Engine.time_scale = 4.0
