@@ -11,6 +11,9 @@ const LAYER_CHARS := 4
 var world: World
 var avatar: PoteBody
 var agent: NavigationAgent3D
+var _safe_v := Vector3.ZERO     # his speed once the others are steered round (agent avoidance)
+var _blocked_t := 0.0           # s held back, close to where he goes, by those already there
+var _best := INF                # the nearest he has got to where he goes (m)
 var role := "client"
 var display_name := ""
 var is_trouble := false
@@ -112,6 +115,16 @@ func setup(w: World, model: String, nm: String, trouble := false) -> void:
 	agent.radius = 0.35
 	agent.height = 1.8
 	agent.path_max_distance = 3.0
+	# Walking, he steers round the others before he bumps into them (Godot's RVO avoidance,
+	# the same idea as Recast's DetourCrowd): each tick he says where he wants to go
+	# (agent.velocity) and gets back a speed that does not run into anyone (_safe_v). Those
+	# standing still count too: they are what the others walk round.
+	agent.avoidance_enabled = true
+	agent.neighbor_distance = 3.0
+	agent.max_neighbors = 8
+	agent.time_horizon_agents = 1.2
+	agent.max_speed = 2.4
+	agent.velocity_computed.connect(func(sv: Vector3) -> void: _safe_v = sv)
 	add_child(agent)
 	if mind:
 		need_bubble = NeedBubble.new()
@@ -159,13 +172,44 @@ func go_to(p: Vector3) -> void:
 	_has_dest = true
 	agent.target_position = p
 	_stuck = 0.0
+	_blocked_t = 0.0
+	_best = INF
+
+
+const ARRIVE_CROWDED := 1.5     # m from his spot, held back by those on it: he is there
 
 
 func arrived() -> bool:
 	if not _has_dest:
 		return true
 	var flat := Vector2(global_position.x - _dest.x, global_position.z - _dest.z).length()
-	return flat < 0.45 and absf(global_position.y - _dest.y) < 1.2
+	if absf(global_position.y - _dest.y) >= 1.2:
+		return false
+	# Someone already stands on the spot and the others steer him round: close enough is there.
+	return flat < 0.45 or (_blocked_t > 1.0 and (flat < ARRIVE_CROWDED or _queued()))
+
+
+func _someone_near(r: float) -> bool:
+	for o in world.npc_root.get_children():
+		if o != self and o is Npc and not o.ko and o.global_position.distance_to(global_position) < r:
+			return true
+	return false
+
+
+## Held back right behind someone waiting for the same spot, nearer to it: he is in the queue
+## for it, as there as he can be.
+func _queued() -> bool:
+	var mine := Vector2(global_position.x - _dest.x, global_position.z - _dest.z).length()
+	if mine > 4.0 or world == null:
+		return false
+	for o in world.npc_root.get_children():
+		if o == self or not (o is Npc) or o.ko or o._dest.distance_to(_dest) > 2.2:
+			continue
+		if o.global_position.distance_to(global_position) > 1.3 or Vector2(o.velocity.x, o.velocity.z).length() > 0.3:
+			continue
+		if Vector2(o.global_position.x - _dest.x, o.global_position.z - _dest.z).length() < mine:
+			return true
+	return false
 
 
 func _physics_process(delta: float) -> void:
@@ -202,6 +246,19 @@ func _physics_process(delta: float) -> void:
 		_has_dest = false
 	if bal.active or avatar.busy() or Paiement.holds(self):
 		v = Vector3.ZERO            # his feet are busy catching him (or he is getting up)
+	# Standing, the others go round him; walking, he goes round them.
+	agent.avoidance_priority = 0.5 if v != Vector3.ZERO else 1.0
+	agent.velocity = v
+	if v != Vector3.ZERO:
+		var sv := Vector3(_safe_v.x, 0.0, _safe_v.z)
+		# Held back: close to his spot, someone in the way, and no nearer to it for a while.
+		var flat := Vector2(global_position.x - _dest.x, global_position.z - _dest.z).length()
+		if flat < _best - 0.1 or flat > 4.0 or not _someone_near(1.3):
+			_best = minf(_best, flat)
+			_blocked_t = 0.0
+		else:
+			_blocked_t += delta
+		v = sv if sv.length() > 0.05 else v * 0.3     # just set off, or hemmed in: a shuffle
 	velocity.x = v.x + bal.u.x
 	velocity.z = v.z + bal.u.z
 	if is_on_floor():
