@@ -383,8 +383,8 @@ const BAR_START := Vector3(-6.5, 0, 7.7)
 ## it, nothing to drink. He buys packs at the supermarket next door and serves cans.
 func _starter_layout() -> void:
 	structure.rebuild()
-	# The boss's first bar: a camping table (till, cooler of cans, three clients). The zinc
-	# comes later.
+	# The boss's first bar: a camping table (till, cartons of cans). No places at it: until he
+	# buys a table, clients take their can away (Npc.takeaway). The zinc comes later.
 	place_item("table_camping", BAR_START, 0.0, 0)
 
 

@@ -1897,17 +1897,29 @@ static func _frigo() -> void:
 	check(Frigo.tip_for(1.0) == 2 and Frigo.tip_for(0.5) == 1 and Frigo.tip_for(0.0) == 0, "glacée +2 €, fraîche +1 €, tiède rien")
 
 
-## Tables bring people: the first day's camping table holds three, they order from their
-## place and the boss brings the can there.
+## Tables bring people: with only the camping table, nobody stays (they take their can and
+## go); a table bought, they stay at it, order from their place and the boss brings the can there.
 static func _tables() -> void:
 	var w := await _new_game(true, true)
-	check(w.table_places() == 3, "la table de camping fait 3 places (%d)" % w.table_places())
+	check(w.table_places() == 0, "la table de camping ne fait pas de places (%d)" % w.table_places())
 	_stock(w, {"kro": 12})
 	Game.money = 200
 	Bar.of(w).refresh()
 	Engine.time_scale = 4.0
 	w.toggle_open()
 	var most := 0
+	var stayed := 0
+	for k in 60:
+		await wait(0.5)
+		most = maxi(most, w.client_count())
+		for c in w.npc_root.get_children():
+			if c is Npc and not c.is_trouble and (c.state == "boire" or c.seat != null):
+				stayed += 1
+	check(most <= World.TAKEAWAY, "sans table, pas plus que les clients à emporter (%d au plus)" % most)
+	check(stayed == 0, "sans table, personne ne reste (%d)" % stayed)
+	w.place_item("mange_debout", World.BAR_START + Vector3(0.0, 0.0, 3.0), 0.0, 0)
+	check(w.table_places() == 2, "un mange-debout, deux places (%d)" % w.table_places())
+	most = 0
 	var n: Npc = null
 	for k in 90:
 		await wait(0.5)
@@ -1918,7 +1930,7 @@ static func _tables() -> void:
 		if n:
 			break
 	Engine.time_scale = 1.0
-	check(most <= 3 + World.TAKEAWAY, "pas plus de clients que de places + à emporter (%d au plus)" % most)
+	check(most <= 2 + World.TAKEAWAY, "pas plus de clients que de places + à emporter (%d au plus)" % most)
 	check(n != null, "un client commande depuis sa place à la table")
 	if n == null:
 		return
@@ -2002,6 +2014,7 @@ static func _client(w: World, nm: String, at: Vector3, car := "") -> Npc:
 static func _traits() -> void:
 	var w := await _new_game(true, true)
 	var dk: String = Catalog.DRINKS.keys()[0]
+	w.place_item("mange_debout", World.BAR_START + Vector3(0.0, 0.0, 3.0), 0.0, 0)
 	var tbl: Placeable = null
 	for p in w.get_tree().get_nodes_in_group("placeable"):
 		if p is Placeable and int(p.data.get("standing", 0)) > 0:
@@ -2012,23 +2025,22 @@ static func _traits() -> void:
 	Game.is_open = true
 	w._spawn_t = 1e9
 	var tp := tbl.global_position
-	# Le Généreux pays his round: the two others at his table order too.
+	# Le Généreux pays his round: the other one at his table orders too.
 	var g := _client(w, "Gégé", tp + Vector3(0.8, 0, 0.8), "genereux")
 	var b := _client(w, "Bébert", tp + Vector3(-0.8, 0, 0.8))
-	var c := _client(w, "Cricri", tp + Vector3(0, 0, -0.9))
 	await wait(0.4)
-	for n: Npc in [g, b, c]:
+	for n: Npc in [g, b]:
 		n._claim_seat()
 		n.state = "choose"
-	check(g._seat_ok() and b.seat == g.seat and c.seat == g.seat, "tous les trois à la même table")
+	check(g._seat_ok() and b.seat == g.seat, "tous les deux à la même table")
 	var k := g.round_for_table()
-	check(k == 2, "le généreux paie sa tournée aux deux autres (%d)" % k)
+	check(k == 1, "le généreux paie sa tournée à l'autre (%d)" % k)
 	check(b.state == "go_cmd" and b.has_meta("tournee"), "et ils commandent (%s)" % b.state)
 	var lone := _client(w, "Solo", tp + Vector3(5, 0, 3), "genereux")
 	await wait(0.2)
 	check(lone.round_for_table() == 0, "sans table, pas de tournée")
 	# He leaves his glass on his table and goes off.
-	for n: Npc in [b, c]:
+	for n: Npc in [b]:
 		n.state = "wander"
 		n.go_to(w.client_point(tp + Vector3(6, 0, 4)))
 	g.global_position = g.seat_spot()

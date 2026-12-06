@@ -127,8 +127,8 @@ const ITEMS := {
 	# ("standing": places; clients order from their place, see Npc).
 	# The boss's first bar ("bar": clients order at it, like the zinc): the till on it
 	# (Props._table_camping, Bar.setup_table); the cans in their cartons, then in fridges.
-	"table_camping": {"name": "Table de camping", "desc": "Pliante, un peu bancale : ton premier bar. La caisse dessus, les cartons de canettes à côté, trois clients devant.", "kind": "attraction", "bar": true, "price": 40, "level": 0, "model": "proc:table_camping", "size": Vector2(1.55, 1.0), "height": 0.9,
-		"earn": 3, "use_time": 7.0, "slots": 3, "cap": 60, "wear": 0.6, "mess": 0.25, "messes": ["canette"], "anim": "interact-right", "fun": 1.0, "serves": {"soif": 70}, "ambiance": 0.1, "standing": 3},
+	"table_camping": {"name": "Table de camping", "desc": "Pliante, un peu bancale : ton premier bar. La caisse dessus, les cartons de canettes à côté. Les clients y prennent leur canette et repartent : pour qu'ils restent, il faut des tables.", "kind": "attraction", "bar": true, "price": 40, "level": 0, "model": "proc:table_camping", "size": Vector2(1.55, 1.0), "height": 0.9,
+		"earn": 3, "use_time": 7.0, "slots": 3, "cap": 60, "wear": 0.6, "mess": 0.25, "messes": ["canette"], "anim": "interact-right", "fun": 1.0, "serves": {"soif": 70}, "ambiance": 0.1},
 	"mange_debout": {"name": "Mange-debout", "desc": "Table haute pour deux, on y pose son verre.", "kind": "deco", "price": 90, "level": 0, "model": "deco/mange_debout", "scale": 1.0, "size": Vector2(0.8, 0.8), "ambiance": 0.4, "standing": 2},
 	"cartons": {"name": "Pile de cartons", "desc": "Laissée par l'ancien proprio. Moche.", "kind": "deco", "price": 0, "level": 99, "model": "deco/cartons", "scale": 1.0, "size": Vector2(1.9, 1.3), "ambiance": -2.0, "junk": true},
 	"plante": {"name": "Plante en pot", "desc": "Une plante verte.", "kind": "deco", "price": 60, "level": 0, "model": "furniture/pottedPlant", "scale": 2.4, "ambiance": 1.0},
