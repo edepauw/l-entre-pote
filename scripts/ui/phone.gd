@@ -124,10 +124,17 @@ func _order(id: String) -> void:
 	if now:
 		Game.notify("Le livreur", "%s : déposé devant ta porte à l'instant." % it.name)
 	elif it.get("kind", "") == "boisson":
-		Game.notify("Boissons", "Bien reçu chef ! %s, livré demain 16 h devant le hangar. Merci pour ta confiance." % it.name)
+		Game.notify("Boissons", "Bien reçu chef ! %s, livré %s devant le hangar. Merci pour ta confiance." % [it.name, _when(id)])
 	else:
-		Game.notify("Matériel", "Paiement accepté : « %s » (%s). Livraison demain 16 h devant ta porte." % [it.name, Game.fmt(it.price)])
+		Game.notify("Matériel", "Paiement accepté : « %s » (%s). Livraison %s devant ta porte." % [it.name, Game.fmt(it.price), _when(id)])
 	ui.open_app(ui.app)
+
+
+## When an order just placed reaches the door: by courier (Coursier Express) or tomorrow.
+func _when(id: String) -> String:
+	if not Game.express.is_empty() and Game.express[-1].id == id:
+		return "dans %d min par coursier" % int(ceil(Game.express_eta(id)))
+	return "demain à 16 h"
 
 
 ## Buys a second-hand listing of the day: delivered tomorrow, in its condition.
@@ -144,7 +151,7 @@ func _buy(lid: String) -> void:
 	var now := Game.place_order("%s#%s" % [l.item, l.cond])
 	Sfx.play("buy")
 	if not now:
-		Game.notify(l.seller, "Vendu ! « %s » (%s) part demain, livré devant ton hangar à 16 h." % [it.name, Catalog.CONDITIONS[l.cond].name.to_lower()])
+		Game.notify(l.seller, "Vendu ! « %s » (%s), livré devant ton hangar %s." % [it.name, Catalog.CONDITIONS[l.cond].name.to_lower(), _when("%s#%s" % [l.item, l.cond])])
 	ui.open_app(ui.app)
 
 
@@ -159,7 +166,7 @@ func _buy_new(id: String) -> void:
 	if now:
 		Game.notify("Le livreur", "%s : déposé devant ta porte à l'instant." % it.name)
 	else:
-		Game.notify("Matériel neuf", "Commande confirmée : « %s » neuf. Livraison demain 16 h." % it.name)
+		Game.notify("Matériel neuf", "Commande confirmée : « %s » neuf. Livraison %s." % [it.name, _when(id + "#neuf")])
 	ui.open_app(ui.app)
 
 

@@ -596,7 +596,8 @@ func _spawn_interval() -> float:
 	var h := Game.minutes / 60.0
 	var peak := 0.55 + 0.45 * clampf(1.0 - absf(h - 22.5) / 3.5, 0.0, 1.0)
 	var base := 11.0 / (1.0 + Game.level * 0.35)
-	return base / peak * _rng.randf_range(0.7, 1.3)
+	# The night's affluence (Game.forecast, shown by the Météo du Zinc app).
+	return base / peak / Game.affluence() * _rng.randf_range(0.7, 1.3)
 
 
 func client_count() -> int:

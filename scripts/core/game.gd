@@ -61,12 +61,21 @@ var tutorial_step := 0
 ## Cans in the cooler behind the counter, per drink id (bought in packs at the supermarket).
 var cans := {}
 const COOLER_CAP := 24
-## The phone comes later (a reconditioned one, at the supermarket): until then, no orders,
-## no apps, the boss does his shopping on foot.
-var phone_unlocked := false
+## The boss has his phone from the start (older code could gate it behind the supermarket).
+var phone_unlocked := true
 const PHONE_PRICE := 150
 ## Has the bar been opened at least once (ends the first day's express deliveries).
 var ever_opened := false
+## Apps bought at the AppStore (ids of Apps.STORE).
+var apps: Array = []
+## Express deliveries on their way: {id, at} (game minutes).
+var express: Array = []
+## Affluence of tonight and the next two nights (multiplier of the clients' arrivals).
+var forecast: Array = []
+## Total the Livret Pote has paid.
+var livret_total := 0
+## Alerts already sent (Alerte Rupture), until the thing is back up.
+var _alerts := {}
 
 ## Night ledger, reset every day.
 var tonight := {}
@@ -91,7 +100,12 @@ func reset() -> void:
 	# The old zinc is already there (Roger's): just enough for a few packs at the supermarket.
 	money = 60
 	cans = {}
-	phone_unlocked = false
+	phone_unlocked = true
+	apps = []
+	express = []
+	livret_total = 0
+	_alerts = {}
+	forecast = [1.0, _roll_affluence(), _roll_affluence()]
 	day = 1
 	minutes = DAY_START
 	is_open = false
@@ -339,6 +353,7 @@ func end_night() -> Dictionary:
 		fixed += int(ch[k])
 		_book(k, -int(ch[k]))
 	tonight.charges = ch
+	_livret()
 	_night_reviews()
 	tonight.salaries = pay
 	tonight.day = day
@@ -351,6 +366,12 @@ func end_night() -> Dictionary:
 	is_open = false
 	deliveries.append_array(orders)
 	orders = []
+	# Couriers still on the road at closing time drop their parcels by morning.
+	for e in express:
+		deliveries.append(e.id)
+	express = []
+	forecast.pop_front()
+	forecast.append(_roll_affluence())
 	staff.append_array(staff_pending)
 	staff_pending = []
 	for zid in works:
@@ -461,7 +482,7 @@ func save_game() -> void:
 	var data := {
 		"version": 1, "money": money, "day": day, "reputation": reputation, "orders": orders, "deliveries": deliveries,
 		"stock": stock, "staff": staff, "staff_pending": staff_pending, "zones": zones_cleared, "works": works, "walls": wall_finish, "grades": grades, "market": market, "trend": trend, "ceiling": ceiling, "ceiling_work": ceiling_work, "layout": layout,
-		"tutorial": tutorial_step, "ever_opened": ever_opened, "needs_intro": needs_intro, "small_room": true, "last_night": last_night, "taps": taps, "glasses": glasses_total, "history": history, "cans": cans, "phone": phone_unlocked,
+		"tutorial": tutorial_step, "ever_opened": ever_opened, "needs_intro": needs_intro, "small_room": true, "last_night": last_night, "taps": taps, "glasses": glasses_total, "history": history, "cans": cans, "phone": phone_unlocked, "apps": apps, "express": express, "forecast": forecast, "livret": livret_total,
 		"messages": messages.slice(0, 40), "ledger": ledger.slice(0, 40), "reviews": reviews.slice(0, 20),
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
@@ -506,8 +527,14 @@ func load_game() -> bool:
 	last_night = data.get("last_night", {})
 	history = data.get("history", [])
 	cans = data.get("cans", {})
-	# Saves from before the supermarket had their phone from the start.
-	phone_unlocked = bool(data.get("phone", true))
+	# The phone is there from the start, whatever the save says.
+	phone_unlocked = true
+	apps = data.get("apps", [])
+	express = data.get("express", [])
+	livret_total = int(data.get("livret", 0))
+	var fc: Array = data.get("forecast", [])
+	if fc.size() >= 3:
+		forecast = fc.map(func(x) -> float: return float(x))
 	if data.has("taps"):
 		taps = data.taps
 	elif data.has("kegs"):
@@ -542,8 +569,96 @@ func place_order(id: String) -> bool:
 		deliveries.append(id)
 		parcel_arrived.emit(id)
 		return true
+	if express_ok() and spend(Apps.EXPRESS_FEE, "Coursier Express"):
+		express.append({"id": id, "at": minutes + Apps.EXPRESS_DELAY})
+		return false
 	orders.append(id)
 	return false
+
+
+# ---------------------------------------------------------------- AppStore
+
+func has_app(id: String) -> bool:
+	return apps.has(id)
+
+
+func buy_app(id: String) -> bool:
+	var a := Apps.get_app(id)
+	if a.is_empty() or a.get("soon", false) or has_app(id):
+		return false
+	if not spend(int(a.price), "AppStore · %s" % a.name):
+		return false
+	apps.append(id)
+	return true
+
+
+## A night's affluence: most nights normal, some dead, some packed.
+func _roll_affluence() -> float:
+	return snappedf(clampf(randfn(1.0, 0.16), 0.7, 1.4), 0.01)
+
+
+## Tonight's affluence (multiplies how often clients come in).
+func affluence() -> float:
+	return float(forecast[0]) if forecast.size() > 0 else 1.0
+
+
+## Can an order go by courier right now (Coursier Express, before 23 h)?
+func express_ok() -> bool:
+	return has_app("express") and minutes < Apps.EXPRESS_UNTIL
+
+
+## Minutes before the next express parcel is at the door (-1: none on the road).
+func express_eta(id := "") -> float:
+	var best := -1.0
+	for e in express:
+		if id == "" or e.id == id:
+			var left := maxf(0.0, float(e.at) - minutes)
+			best = left if best < 0.0 else minf(best, left)
+	return best
+
+
+func _livret() -> void:
+	if not has_app("livret") or money <= 0:
+		return
+	var gain := mini(Apps.LIVRET_MAX, int(floor(money * Apps.LIVRET_RATE)))
+	if gain <= 0:
+		return
+	money += gain
+	livret_total += gain
+	_book("Intérêts Livret Pote", gain)
+	notify("Livret Pote", "Ton argent a bossé cette nuit : +%s d'intérêts. Total depuis l'ouverture du livret : %s." % [fmt(gain), fmt(livret_total)])
+
+
+func _process(_delta: float) -> void:
+	if paused:
+		return
+	for e in express.duplicate():
+		if minutes >= float(e.at):
+			express.erase(e)
+			deliveries.append(e.id)
+			parcel_arrived.emit(e.id)
+			notify("Coursier Express", "Vroum. %s, posé devant ta porte. Signe pas, j'ai déjà signé pour toi." % Catalog.item(e.id).get("name", e.id))
+	if has_app("alerte") and is_open:
+		_check_alerts()
+
+
+## Alerte Rupture: one text per shortage, again only once it was fixed.
+func _check_alerts() -> void:
+	for i in taps.size():
+		var d: String = str(taps[i].get("drink", ""))
+		var left := float(taps[i].get("left", -1.0))
+		_alert("fut%d" % i, d != "" and left >= 0.0 and left < 6.0,
+			"Fût de %s : plus que %d demis au robinet %d. Commande dans Boissons, ou prépare-toi à décevoir." % [Catalog.DRINKS[d].marque if Catalog.DRINKS.has(d) else d, int(left), i + 1])
+	_alert("verres", glasses_total > 0 and glasses_clean <= 1, "Plus qu'un verre propre ! Passe à la plonge avant que ça boive au goulot.")
+	_alert("canettes", cans_total() <= 3, "Le frigo est presque vide (%d canettes). Le Carrefourre ferme pas tout de suite, cours-y." % cans_total())
+
+
+func _alert(key: String, on: bool, text: String) -> void:
+	if on and not _alerts.get(key, false):
+		_alerts[key] = true
+		notify("Alerte Rupture", text)
+	elif not on:
+		_alerts[key] = false
 
 
 # ---------------------------------------------------------------- Matériel market
@@ -594,4 +709,4 @@ func listing(lid: String) -> Dictionary:
 
 ## Number of a given item on order, whatever its condition.
 func ordered(id: String) -> int:
-	return orders.filter(func(o: String) -> bool: return Catalog.base_id(o) == id).size()
+	return orders.filter(func(o: String) -> bool: return Catalog.base_id(o) == id).size() 		+ express.filter(func(e: Dictionary) -> bool: return Catalog.base_id(e.id) == id).size()

@@ -37,6 +37,7 @@ static func run(main: Node, which: String) -> void:
 			"travaux": await _travaux()
 			"deco": await _deco()
 			"apps": await _apps()
+			"appstore": await _appstore()
 			"marche": await _marche()
 			"plafond": await _plafond()
 			"machines": await _machines()
@@ -499,6 +500,67 @@ static func _compta() -> void:
 static func _apps() -> void:
 	var w := await _new_game()
 	var ph: Phone = _main.hud.phone
+## The phone from the start, its AppStore: buy apps, they land on the home screen, are
+## saved, and work (express courier, affluence, savings interest, shortage alerts).
+static func _appstore() -> void:
+	await _new_game()
+	var ph: Phone = _main.hud.phone
+	check(Game.phone_unlocked, "téléphone dès le début")
+	Game.money = 400
+	ph.open()
+	await wait(0.8)
+	check(ph.opened, "téléphone sorti sans l'acheter")
+	ph.open_app("store")
+	await wait(0.4)
+	await shot("store")
+	check(not Game.buy_app("pub"), "une appli « bientôt » ne s'achète pas")
+	for id in ["meteo", "express", "livret", "alerte"]:
+		ph.ui.buy_app(id)
+	check(Game.apps.size() == 4 and Game.money == 400 - 25 - 45 - 60 - 15, "4 applis achetées (%s, reste %d)" % [Game.apps, Game.money])
+	ph.open_app("home")
+	await wait(0.4)
+	await shot("store_home")
+	check(PhoneUI.home_apps().size() == PhoneUI.APPS.size() + 4, "les applis achetées sont sur l'accueil")
+	# Coursier Express: delivered in 30 minutes, not tomorrow.
+	Game.minutes = 18 * 60
+	var m := Game.money
+	ph._order("fut_leche")
+	check(Game.orders.is_empty() and Game.express.size() == 1 and Game.money == m - Catalog.item("fut_leche").price - Apps.EXPRESS_FEE, "commande partie en coursier")
+	ph.open_app("express")
+	await wait(0.4)
+	await shot("store_express")
+	Game.minutes += Apps.EXPRESS_DELAY + 1.0
+	await wait(0.3)
+	check(Game.express.is_empty() and Game.deliveries.has("fut_leche"), "le coursier a livré (%s)" % [Game.deliveries])
+	# Météo: tonight's affluence drives the arrivals.
+	Game.forecast = [1.3, 0.8, 1.0]
+	ph.open_app("meteo")
+	await wait(0.4)
+	await shot("store_meteo")
+	check(is_equal_approx(Game.affluence(), 1.3), "affluence de ce soir lue par le monde")
+	# Alerte Rupture: low keg during service.
+	Game.taps[1].left = 4.0
+	Game.set_open(true)
+	await wait(0.3)
+	check(Game.messages[0].from == "Alerte Rupture", "SMS d'alerte (%s)" % Game.messages[0].from)
+	ph.open_app("alerte")
+	await wait(0.4)
+	await shot("store_alerte")
+	Game.set_open(false)
+	# Livret: interest at night; and everything is saved.
+	Game.money = 1000
+	Game.end_night()
+	check(Game.livret_total > 0, "intérêts du livret versés (%d)" % Game.livret_total)
+	ph.open_app("livret")
+	await wait(0.4)
+	await shot("store_livret")
+	Game.save_game()
+	Game.apps = []
+	check(Game.load_game() and Game.has_app("livret") and Game.apps.size() == 4, "applis sauvegardées")
+	ph.close()
+	await wait(0.3)
+
+
 	Game.add_money(240, "Caisse · Comptoir")
 	Game.add_money(36, "Caisse · Juke-box")
 	Game.tonight.clients = 14

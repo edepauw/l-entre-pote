@@ -19,7 +19,9 @@ const APPS := [
 	["avis", "Avis", Color(0.92, 0.25, 0.35)],
 	["compta", "Compta", Color(0.32, 0.22, 0.55)],
 	["travaux", "Travaux", Color(0.35, 0.36, 0.42)],
+	["store", "AppStore", Color(0.13, 0.5, 0.98)],
 ]
+const STORE_BLUE := Color(0.13, 0.5, 0.98)
 
 var phone: Node
 var app := "home"
@@ -106,6 +108,11 @@ func open_app(a: String) -> void:
 		"avis": _avis()
 		"travaux": _travaux()
 		"compta": _compta()
+		"store": _store()
+		"meteo": _meteo()
+		"express": _express()
+		"livret": _livret()
+		"alerte": _alerte()
 
 
 func back() -> void:
@@ -217,7 +224,7 @@ func _draw_status(c: Control) -> void:
 
 
 func _header_dark() -> bool:
-	return app in ["shop", "sms", "thread", "bank", "jobs", "avis", "brass", "travaux", "compta"]
+	return app in ["shop", "sms", "thread", "bank", "jobs", "avis", "brass", "travaux", "compta", "store", "meteo", "express", "livret", "alerte"]
 
 
 ## App icon: rounded square with a drawn glyph.
@@ -274,6 +281,38 @@ static func draw_icon(c: Control, id: String, r: Rect2, col: Color) -> void:
 		"photo":
 			c.draw_rect(Rect2(m + Vector2(-22, -12) * s, Vector2(44, 30) * s), w)
 			c.draw_circle(m + Vector2(0, 3) * s, 10 * s, col)
+		"store":
+			# A big "A" made of three sticks, like the real one but drunker.
+			c.draw_line(m + Vector2(-16, 20) * s, m + Vector2(2, -20) * s, w, 6 * s)
+			c.draw_line(m + Vector2(16, 20) * s, m + Vector2(-2, -20) * s, w, 6 * s)
+			c.draw_line(m + Vector2(-20, 6) * s, m + Vector2(20, 6) * s, w, 6 * s)
+		"meteo":
+			c.draw_circle(m + Vector2(8, -8) * s, 14 * s, Color(1.0, 0.85, 0.2))
+			c.draw_circle(m + Vector2(-8, 8) * s, 13 * s, w)
+			c.draw_circle(m + Vector2(8, 10) * s, 11 * s, w)
+			c.draw_rect(Rect2(m + Vector2(-20, 10) * s, Vector2(38, 11) * s), w)
+		"express":
+			# A scooter with speed lines.
+			c.draw_circle(m + Vector2(-12, 14) * s, 7 * s, w)
+			c.draw_circle(m + Vector2(14, 14) * s, 7 * s, w)
+			c.draw_colored_polygon(PackedVector2Array([m + Vector2(-16, 8) * s, m + Vector2(8, 8) * s, m + Vector2(14, -12) * s, m + Vector2(20, -12) * s, m + Vector2(16, 12) * s, m + Vector2(-16, 12) * s]), w)
+			for k in 3:
+				c.draw_line(m + Vector2(-26, -14 + k * 8) * s, m + Vector2(-10, -14 + k * 8) * s, Color(1, 1, 1, 0.7), 3 * s)
+		"livret":
+			# A piggy bank.
+			c.draw_circle(m + Vector2(0, 4) * s, 18 * s, Color(1.0, 0.7, 0.78))
+			c.draw_circle(m + Vector2(18, 2) * s, 6 * s, Color(1.0, 0.6, 0.7))
+			c.draw_rect(Rect2(m + Vector2(-12, 18) * s, Vector2(6, 6) * s), Color(1.0, 0.6, 0.7))
+			c.draw_rect(Rect2(m + Vector2(6, 18) * s, Vector2(6, 6) * s), Color(1.0, 0.6, 0.7))
+			c.draw_rect(Rect2(m + Vector2(-6, -14) * s, Vector2(12, 4) * s), Color(0.3, 0.2, 0.2))
+			c.draw_circle(m + Vector2(0, -22) * s, 6 * s, Color(1.0, 0.82, 0.3))
+		"alerte":
+			# A bell.
+			c.draw_colored_polygon(PackedVector2Array([m + Vector2(-16, 12) * s, m + Vector2(-12, -8) * s, m + Vector2(0, -18) * s, m + Vector2(12, -8) * s, m + Vector2(16, 12) * s]), w)
+			c.draw_rect(Rect2(m + Vector2(-20, 10) * s, Vector2(40, 6) * s), w)
+			c.draw_circle(m + Vector2(0, 20) * s, 5 * s, w)
+		"annuaire", "pub", "happy", "repavis":
+			c.draw_string(font(true), m + Vector2(-12, 12) * s, "?", HORIZONTAL_ALIGNMENT_LEFT, -1, int(36 * s), w)
 
 
 static func star(center: Vector2, r_out: float, r_in: float) -> PackedVector2Array:
@@ -339,8 +378,9 @@ func _home() -> void:
 	# Icon grid.
 	var cols := 4
 	var cell := Vector2((W - 32) / float(cols), 118)
-	for i in APPS.size():
-		var a: Array = APPS[i]
+	var icons := home_apps()
+	for i in icons.size():
+		var a: Array = icons[i]
 		var b := Button.new()
 		b.flat = true
 		b.focus_mode = Control.FOCUS_NONE
@@ -366,6 +406,15 @@ func _home() -> void:
 		ic.size = cell
 		b.add_child(ic)
 		_page.add_child(b)
+
+
+## The home screen's icons: the free apps, the AppStore, then what was bought there.
+static func home_apps() -> Array:
+	var out: Array = APPS.duplicate()
+	for a in Apps.STORE:
+		if Game.has_app(a.id):
+			out.append([a.id, a.name.split(" ")[0] if a.name.length() > 11 else a.name, a.col])
+	return out
 
 
 func _draw_kegs_widget(c: Control) -> void:
@@ -730,7 +779,8 @@ func _brass() -> void:
 		info.add_child(lbl(state, 17, Color(0.4, 0.35, 0.3)))
 		var n := Game.ordered(id)
 		if n > 0:
-			info.add_child(lbl("En route : ×%d (demain 16 h)" % n, 17, Color(0.2, 0.55, 0.25), true))
+			var eta := Game.express_eta(id)
+			info.add_child(lbl("En route : ×%d (%s)" % [n, "coursier, %d min" % int(ceil(eta)) if eta >= 0.0 else "demain 16 h"], 17, Color(0.2, 0.55, 0.25), true))
 		var b := pill("Commander", Color(0.25, 0.14, 0.06), Color(1.0, 0.8, 0.2))
 		b.disabled = Game.money < it.price
 		if b.disabled:
@@ -1362,3 +1412,113 @@ func _compta() -> void:
 func _machines() -> int:
 	var w: World = phone.hud.world if phone and phone.hud else null
 	return int(w.night_metrics().get("machines", 0)) if w else 0
+
+
+# ---------------------------------------------------------------- AppStore
+
+## Apps paid with the bar's money: bought once, on the home screen for good.
+func _store() -> void:
+	var v := _frame("AppStore", STORE_BLUE, Color.WHITE, "Payé avec la caisse du bar")
+	v.add_child(lbl("Les applis de base (Matériel, Boissons…) sont offertes. Celles-ci, faut les mériter.", 17, Color(0.35, 0.35, 0.4), false, true))
+	for a in Apps.STORE:
+		var card := _card(v)
+		var h := _row(card)
+		var id: String = a.id
+		var col: Color = a.col
+		var ic := Painter.new(func(c: Control) -> void: draw_icon(c, id, Rect2(Vector2(2, 2), Vector2(74, 74)), col))
+		ic.custom_minimum_size = Vector2(78, 78)
+		h.add_child(ic)
+		var info := VBoxContainer.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(info)
+		info.add_child(lbl(a.name, 20, INK, true, true))
+		info.add_child(lbl("« %s »" % a.pitch, 16, Color(0.4, 0.4, 0.45), false, true))
+		card.add_child(lbl(a.desc, 17, Color(0.2, 0.2, 0.24), false, true))
+		var b: Button
+		if a.get("soon", false):
+			b = pill("Bientôt · %s" % Game.fmt(int(a.price)), Color(0.8, 0.8, 0.82), Color(0.3, 0.3, 0.33))
+			b.disabled = true
+		elif Game.has_app(id):
+			b = pill("Ouvrir", Color(0.9, 0.93, 1.0), STORE_BLUE)
+			b.pressed.connect(open_app.bind(id))
+		else:
+			b = pill("Acheter · %s" % Game.fmt(int(a.price)), STORE_BLUE)
+			b.disabled = Game.money < int(a.price)
+			if b.disabled:
+				b.text = "Il te manque %s" % Game.fmt(int(a.price) - Game.money)
+			b.pressed.connect(buy_app.bind(id))
+		card.add_child(b)
+
+
+func buy_app(id: String) -> void:
+	if not Game.buy_app(id):
+		return
+	Sfx.play("buy")
+	var a := Apps.get_app(id)
+	Game.notify("AppStore", "« %s » installée sur ton écran d'accueil. Merci pour ton achat, on n'en doutait pas." % a.name)
+	open_app("store")
+
+
+## Météo du Zinc: tonight's affluence and the next two nights'.
+func _meteo() -> void:
+	var v := _frame("Météo du Zinc", Color(0.2, 0.6, 0.95), Color.WHITE, "Affluence prévue, fiable à 90 %")
+	var names := ["Ce soir", "Demain", "Après-demain"]
+	for i in mini(3, Game.forecast.size()):
+		var f := float(Game.forecast[i])
+		var card := _card(v)
+		var h := _row(card)
+		var t := lbl("%s · jour %d" % [names[i], Game.day + i], 20, INK, true)
+		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(t)
+		var good := f >= 1.1
+		h.add_child(lbl("%d %%" % int(round(f * 100.0)), 22, UiTheme.GOOD if good else (UiTheme.BAD if f < 0.9 else INK), true))
+		var bar := Painter.new(func(c: Control) -> void:
+			var r := Rect2(Vector2.ZERO, c.size)
+			c.draw_style_box(flat(Color(0.9, 0.92, 0.95), 8, 0), r)
+			c.draw_style_box(flat(Color(0.2, 0.6, 0.95), 8, 0), Rect2(r.position, Vector2(r.size.x * clampf((f - 0.6) / 0.8, 0.05, 1.0), r.size.y))))
+		bar.custom_minimum_size = Vector2(0, 16)
+		card.add_child(bar)
+		card.add_child(lbl(Apps.affluence_text(f), 18, Color(0.3, 0.3, 0.35), true))
+	v.add_child(lbl("100 % = un soir normal. Au-dessus : plus de clients qui poussent la porte (prévois fûts, canettes et verres). En dessous : pas la peine de racheter tout le Carrefourre.", 17, Color(0.35, 0.35, 0.4), false, true))
+
+
+## Coursier Express: what is on the road and until when it rides.
+func _express() -> void:
+	var v := _frame("Coursier Express", Color(0.9, 0.2, 0.25), Color.WHITE, "Livré en 30 min, jusqu'à 23 h")
+	var card := _card(v)
+	if Game.express_ok():
+		card.add_child(lbl("Le coursier est dispo : tes commandes Matériel et Boissons partent en scooter (%s le trajet)." % Game.fmt(Apps.EXPRESS_FEE), 18, INK, false, true))
+	else:
+		card.add_child(lbl("Après 23 h, le coursier dort. Tes commandes arrivent demain à 16 h, comme tout le monde.", 18, INK, false, true))
+	v.add_child(lbl("EN ROUTE", 16, Color(0.45, 0.45, 0.5), true))
+	if Game.express.is_empty():
+		v.add_child(lbl("Rien sur la route. Le scooter chauffe.", 17, Color(0.4, 0.4, 0.45)))
+	for e in Game.express:
+		var c2 := _card(v)
+		_kv(c2, Catalog.item(e.id).get("name", e.id), "%d min" % int(ceil(maxf(0.0, float(e.at) - Game.minutes))))
+
+
+## Livret Pote: the rate and what it already paid.
+func _livret() -> void:
+	var v := _frame("Livret Pote", Color(0.15, 0.55, 0.3), Color.WHITE, "Ton argent dort, mais il bosse")
+	var card := _card(v)
+	_kv(card, "Taux", "1 % par nuit")
+	_kv(card, "Plafond", "%s par nuit" % Game.fmt(Apps.LIVRET_MAX))
+	var next := mini(Apps.LIVRET_MAX, int(floor(maxf(0.0, Game.money) * Apps.LIVRET_RATE)))
+	_kv(card, "Cette nuit (estimé)", "+" + Game.fmt(next), UiTheme.GOOD)
+	_kv(card, "Gagné depuis le début", Game.fmt(Game.livret_total), UiTheme.GOOD)
+	v.add_child(lbl("Les intérêts tombent à la fermeture, sur ce qu'il reste après les salaires et les charges. Garde un peu de trésorerie : c'est payé pour ça.", 17, Color(0.35, 0.35, 0.4), false, true))
+
+
+## Alerte Rupture: what it watches, and how it stands right now.
+func _alerte() -> void:
+	var v := _frame("Alerte Rupture", Color(0.95, 0.55, 0.1), Color.WHITE, "Surveille pendant le service")
+	var card := _card(v)
+	for i in Game.taps.size():
+		var d := Bar.drink_of(i)
+		var left := Bar.tap_left(i)
+		var txt := "pas de fût" if left < 0.0 else "%d demis" % int(left)
+		_kv(card, "Robinet %d%s" % [i + 1, " · " + Catalog.DRINKS[d].marque if d != "" else ""], txt, UiTheme.BAD if left >= 0.0 and left < 6.0 else INK)
+	_kv(card, "Canettes au frigo", str(Game.cans_total()), UiTheme.BAD if Game.cans_total() <= 3 else INK)
+	_kv(card, "Verres propres", "%d / %d" % [Game.glasses_clean, Game.glasses_total], UiTheme.BAD if Game.glasses_clean <= 1 else INK)
+	v.add_child(lbl("Un SMS quand un fût passe sous 6 demis, quand le frigo tombe à 3 canettes ou quand il ne reste qu'un verre propre. Une fois par problème, promis, on n'est pas ta mère.", 17, Color(0.35, 0.35, 0.4), false, true))
