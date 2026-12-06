@@ -199,7 +199,7 @@ func _physics_process(delta: float) -> void:
 			v = d.normalized() * speed * (1.0 - 0.3 * tipsy())
 	else:
 		_has_dest = false
-	if bal.active or avatar.busy():
+	if bal.active or avatar.busy() or Paiement.holds(self):
 		v = Vector3.ZERO            # his feet are busy catching him (or he is getting up)
 	velocity.x = v.x + bal.u.x
 	velocity.z = v.z + bal.u.z
@@ -704,6 +704,7 @@ func receive(g: Dictionary) -> bool:
 	visits += 1
 	_drop_target("")
 	_start_drinking(g)
+	Paiement.tend(self)          # the beer in one hand, the money held out with the other
 	return true
 
 

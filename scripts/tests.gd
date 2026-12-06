@@ -499,10 +499,6 @@ static func _compta() -> void:
 	check(n.hold_action(w2.player).get("job", "") == "hint", "un client sobre, on le sert")
 
 
-## Every phone app, after a couple of evenings, for screenshots.
-static func _apps() -> void:
-	var w := await _new_game()
-	var ph: Phone = _main.hud.phone
 ## The phone from the start, its AppStore: buy apps, they land on the home screen, are
 ## saved, and work (express courier, affluence, savings interest, shortage alerts).
 static func _appstore() -> void:
@@ -564,6 +560,10 @@ static func _appstore() -> void:
 	await wait(0.3)
 
 
+## Every phone app, after a couple of evenings, for screenshots.
+static func _apps() -> void:
+	var w := await _new_game()
+	var ph: Phone = _main.hud.phone
 	Game.add_money(240, "Caisse · Comptoir")
 	Game.add_money(36, "Caisse · Juke-box")
 	Game.tonight.clients = 14
