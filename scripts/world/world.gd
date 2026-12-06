@@ -645,6 +645,23 @@ func _spawn_client() -> void:
 	Game.tonight.clients += 1
 
 
+## Le Fêtard comes with friends (ClientTrait): k more clients right behind him, while the
+## tables (and the cans to take away) leave room for them.
+func bring_friends(by: Npc, k: int) -> void:
+	var came := 0
+	for i in k:
+		if client_count() >= table_places() + TAKEAWAY + 1:
+			break
+		var n := Npc.new()
+		npc_root.add_child(n)
+		n.setup(self, "rnd:%d" % _rng.randi(), Catalog.CLIENT_NAMES[_rng.randi() % Catalog.CLIENT_NAMES.size()], false)
+		n.global_position = by.global_position + Vector3(_rng.randf_range(-1.2, 1.2), 0, _rng.randf_range(0.8, 1.8))
+		Game.tonight.clients += 1
+		came += 1
+	if came > 0:
+		Game.toast.emit("%s (fêtard) débarque avec %d pote%s" % [by.display_name, came, "s" if came > 1 else ""], Color(1, 0.85, 0.4))
+
+
 func _check_end_of_night() -> void:
 	if _ending or Game.is_open:
 		return

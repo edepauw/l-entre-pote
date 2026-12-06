@@ -89,6 +89,8 @@ static var _hair_mats := {}             # "<material name> <colour>" -> the mate
 
 var id := 0                     # also his place in the list the owner passes to tick()
 var drunk := 0.0
+## How much harder drink hits him (a client's trait: Le Petit Joueur 2.6, L'Éponge 0.45).
+var drink_mult := 1.0
 var room: Node3D                # where his rag doll goes
 var drops: BeerDrops
 var bounds := Rect2(-9, -9, 18, 18)
@@ -742,7 +744,7 @@ func _sips(dt: float) -> void:
 			moves.sip = 1.0
 			var gulp := minf(g.fill, GULP * dt * (1.0 + 0.6 * drunk))
 			g.set_fill(g.fill - gulp)
-			drunk += gulp * g.force
+			drunk += gulp * g.force * drink_mult
 			gulped.emit(gulp)
 			_pouring(g, dt)
 			if g.fill <= 0.0:

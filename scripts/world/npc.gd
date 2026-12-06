@@ -71,6 +71,14 @@ static var _last_thought_ms := -100000
 const THOUGHT_GAP_MS := 2500
 ## What a need that can't be answered is called in tonight's complaints.
 const NEED_COMPLAINT := {"vessie": "toilettes", "faim": "faim", "soif": "soif", "ennui": "attente"}
+## His trait of character (ClientTrait.ALL), "" for troublemakers and staff.
+var caractere := ""
+var calmed := false             # Le Râleur boxed into silence
+var owes := 0                   # Le Fantôme's slate, € (hold_action "ardoise")
+var _trait_t := 0.0
+var _phase := 0                 # inside the trait states (drague, chante, pique…)
+var _other: Npc                 # who the trait state is about
+var _fetard_done := false
 
 
 func setup(w: World, model: String, nm: String, trouble := false) -> void:
@@ -78,6 +86,7 @@ func setup(w: World, model: String, nm: String, trouble := false) -> void:
 	display_name = nm
 	is_trouble = trouble
 	mind = null if trouble else ClientMind.create(Game.day)
+	caractere = "" if trouble else ClientTrait.pick()
 	_mind_t = randf()
 	collision_layer = LAYER_CHARS
 	collision_mask = Geo.LAYER_WORLD
@@ -112,6 +121,9 @@ func setup(w: World, model: String, nm: String, trouble := false) -> void:
 	trouble_cd = randf_range(10.0, 22.0)
 	add_to_group("npc")
 	add_to_group("holdable")
+	if caractere != "":
+		ClientTrait.on_setup(self)
+	_trait_t = randf_range(1.0, 3.0)
 
 
 ## Feeds the body: who he looks at, his mouth (hands) moving while he talks.
@@ -265,6 +277,9 @@ func _think(delta: float) -> void:
 		"arrive":
 			if not _has_dest:
 				go_to(world.entry_point())
+				if caractere == "fetard" and not _fetard_done:
+					_fetard_done = true
+					world.bring_friends(self, randi_range(1, 2))
 			elif arrived():
 				_claim_seat()
 				# No place left at a table: he takes a can at the bar and goes.
@@ -315,6 +330,7 @@ func _think(delta: float) -> void:
 				_finish_use()
 		"wander":
 			if arrived() and timer <= 0.0:
+				_parked_away = false
 				state = "choose"
 		"boire":
 			_drink_tick(delta)
@@ -342,8 +358,15 @@ func _think(delta: float) -> void:
 				_depart()
 		"trouble":
 			_trouble_tick(delta)
+		"pique", "pique_reste", "reprend", "drague", "chante", "baston":
+			_trait_state_tick(delta)
 	if mind:
 		_mind_tick(delta)
+	if caractere != "":
+		_trait_t -= delta
+		if _trait_t <= 0.0:
+			_trait_t = 2.0
+			ClientTrait.tick(self)
 	if is_trouble and state in ["choose", "wander", "use", "go"] and Game.is_open:
 		trouble_cd -= delta
 		if trouble_cd <= 0.0:
@@ -387,9 +410,13 @@ func _mind_tick(delta: float) -> void:
 	for need in ["vessie", "faim"]:
 		if not mind.critical(need) or _on_the_way_to(need) or not world.answers(need):
 			continue
-		# It can't wait: put the glass down, stop strolling and go.
+		# It can't wait: put the glass down (on his table if he has one: he'll be back for
+		# it), stop strolling and go.
 		if state == "boire":
-			_finish_drinking()
+			if _park_glass():
+				state = "choose"
+			else:
+				_finish_drinking()
 		elif state == "wander":
 			state = "choose"
 
@@ -416,6 +443,11 @@ var _looked_around := false
 func _look_around() -> void:
 	_looked_around = true
 	var b := world.beauty()
+	if caractere == "nostalgique":
+		# The old dump suits him better than the new paint.
+		b = 2.2 - b
+		if randf() < 0.5:
+			ClientTrait.say(self, "Ah, ça me rappelle le troquet de mon père…" if world.beauty() < 1.0 else "C'était mieux avant, quand c'était miteux.", Color(0.85, 0.85, 1.0))
 	max_visits = clampi(max_visits + int(round(b * 0.7)), 1, 8)
 	if randf() < 0.45:
 		var good := ["Oh, c'est mignon ici !", "Belle déco, dis donc.", "J'adore le papier peint !", "Ça, c'est un bar chaleureux."]
@@ -477,6 +509,9 @@ func _end_defi() -> void:
 func _choose() -> void:
 	if not _looked_around and role == "client":
 		_look_around()
+	if parked != null and not _parked_away:
+		_go_back_to_glass()
+		return
 	if _maybe_challenge():
 		return
 	if visits >= max_visits:
@@ -487,6 +522,8 @@ func _choose() -> void:
 	for p: Placeable in world.attractions():
 		var i := p.free_slot()
 		if i < 0:
+			continue
+		if parked != null and p.data.get("bar", false):
 			continue
 		var d := global_position.distance_to(p.global_position)
 		var base := mind.score(p.data) if mind else float(p.data.get("fun", 1.0))
@@ -568,16 +605,23 @@ func _order_drink() -> void:
 	var known := Catalog.DRINKS.keys().filter(func(k: String) -> bool: return int(Catalog.DRINKS[k].level) <= Game.level)
 	var wish: String = on_tap[randi() % on_tap.size()] if randf() < 0.6 or known.is_empty() else known[randi() % known.size()]
 	order = wish if wish in on_tap else on_tap[randi() % on_tap.size()]
+	if caractere == "radin":
+		# The cheapest there is, whatever he fancied.
+		on_tap.sort_custom(func(a: String, b: String) -> bool: return int(Catalog.DRINKS[a].get("prix", 3)) < int(Catalog.DRINKS[b].get("prix", 3)))
+		order = on_tap[0]
+		wish = order
 	var d: Dictionary = Catalog.DRINKS[order]
 	var text: String = d.asks[randi() % d.asks.size()]
 	if wish != order:
 		text = "Pas de %s ? Bon… %s alors." % [Catalog.DRINKS[wish].marque, d.name]
 		sat -= 2.0
 		Game.tonight.demande[wish] = int(Game.tonight.demande.get(wish, 0)) + 1
-	timer = SERVE_PATIENCE * randf_range(0.85, 1.15)
+	timer = SERVE_PATIENCE * randf_range(0.85, 1.15) * (2.0 if caractere == "pilier" else 1.0)
 	_order_time = timer
 	say(text, (d.color as Color).lerp(Color.WHITE, 0.45), 2.0)
 	_show_order()
+	if caractere == "genereux" and randf() < 0.7:
+		round_for_table()
 
 
 ## The bubble shows a little glass of what he wants, over his patience running out.
@@ -630,18 +674,27 @@ func receive(g: Dictionary) -> bool:
 		var bar := Bar.of(world)
 		p = bar.counter if bar else null
 	var price := int(Catalog.DRINKS[order].get("prix", 3))
+	if caractere == "radin" and price > 1:
+		price -= 1
+		ClientTrait.say(self, "Je te dois un euro de moins, hein, elle était pas pleine.", Color(1, 0.85, 0.6))
 	var res := "ok"
-	if p:
+	if caractere == "fantome" and randf() < 0.6:
+		# "I'll pay you later": on his slate, until the boss asks for it.
+		owes += price
+		res = "ardoise"
+		ClientTrait.say(self, ["Je te paie après, promis !", "Mets-le sur mon ardoise.", "Je repasse te payer, t'inquiète."][randi() % 3], Color(0.85, 0.85, 1.0))
+	elif p:
 		res = p.use_done(1.0, price)
 	else:
 		Game.add_money(price, "Vente · %s" % Catalog.DRINKS[order].marque)
 	if res == "ok":
 		Game.sale(order, price)
+		_trait_paid(p)
 	if drunk >= SERVED_DRUNK:
 		# Serving a man who can hardly stand: the licence will hear of it.
 		Game.tonight.servi_ivre = int(Game.tonight.get("servi_ivre", 0)) + 1
 		Game.incident("servi ivre", display_name)
-	if res == "ok" and q == "parfait" and p:
+	if res == "ok" and q == "parfait" and p and caractere != "radin":
 		var tip := 2 if float(Catalog.DRINKS[order].get("tirage", 1.0)) >= 1.0 else 4
 		p.cash = mini(p.cash + tip, int(p.data.get("cap", 60)))
 	sat += 9.0 * mood * bonus
@@ -664,7 +717,7 @@ var _move_t := 0.0
 
 func _start_drinking(g: Dictionary) -> void:
 	state = "boire"
-	timer = randf_range(24.0, 40.0) * (1.0 + clampf(world.beauty(), -1.0, 4.0) * 0.12)
+	timer = ClientTrait.drink_time(caractere, randf_range(24.0, 40.0) * (1.0 + clampf(world.beauty(), -1.0, 4.0) * 0.12))
 	avatar.gesture("interact-right", 0.5)
 	_glass = Chope.make_can(world) if g.get("can", false) else Chope.make(world)
 	_glass.set_drink(g.drink)
@@ -817,6 +870,10 @@ func _drink_tick(delta: float) -> void:
 		return
 	if randf() < delta * 0.02:
 		say(Catalog.HAPPY_LINES[randi() % Catalog.HAPPY_LINES.size()], UiTheme.GOOD)
+	# Now and then he leaves his glass on his table to go and play a round.
+	if timer > 10.0 and randf() < delta * 0.012 and world.attractions().size() > 1 and _park_glass():
+		state = "choose"
+		return
 	_move_t -= delta
 	if _move_t <= 0.0 and timer > 8.0:
 		_drink_spot()
@@ -846,6 +903,12 @@ func _glass_dropped(g: Chope) -> void:
 	if not is_instance_valid(g.rb):
 		return
 	var at := g.rb.global_position
+	if caractere == "con" and g.is_can and g.fill < 0.1 and world and randf() < 0.75:
+		var v := world.random_client(at, self)
+		if v and v.global_position.distance_to(at) < 9.0:
+			g.rb.queue_free()
+			ClientTrait.throw_can(self, v)
+			return
 	if g.fill > 0.05:
 		# Spilt on the way down: beer paid for, but on the floor.
 		Game.lost(g.drink, g.fill)
@@ -860,6 +923,8 @@ func _glass_dropped(g: Chope) -> void:
 
 func _exit_tree() -> void:
 	_release_seat()
+	if parked and is_instance_valid(parked.rb):
+		parked.rb.queue_free()
 	if ragdoll and is_instance_valid(ragdoll) and not ragdoll.is_queued_for_deletion():
 		ragdoll.queue_free()
 	if _glass and is_instance_valid(_glass.rb):
@@ -897,6 +962,7 @@ func _finish_use() -> void:
 			sat += 3.0
 		_drop_target("")
 		return
+	_parked_away = false
 	if res == "ok" and Catalog.GAMES.has(p.id):
 		p.client_try_record(self)
 	visits += 1
@@ -918,6 +984,8 @@ func _finish_use() -> void:
 
 
 func _grumble(reason: String) -> void:
+	if caractere == "pilier":
+		return      # never a word against the house
 	if role == "client":
 		Game.complain(reason)
 	var lines: Array = Catalog.GRUMBLE_LINES.get(reason, [])
@@ -932,6 +1000,7 @@ var takeaway := false
 func _leave(keep_glass := false) -> void:
 	if not keep_glass:
 		_drop_glass()
+	_abandon_parked()
 	_release_stand()
 	_release_seat()
 	if target and is_instance_valid(target):
@@ -951,6 +1020,11 @@ func _depart() -> void:
 		if is_instance_valid(_glass.rb):
 			_glass.rb.queue_free()
 		_glass = null
+	if owes > 0:
+		Game.toast.emit("%s est parti sans payer son ardoise (%s)" % [display_name, Game.fmt(owes)], UiTheme.BAD)
+		Game.incident("ardoise", display_name)
+	if caractere == "critique":
+		ClientTrait.review(self)
 	if not is_trouble:
 		Game.add_reputation(clampf((sat - 45.0) / 12.0, -3.0, 4.0))
 		if sat >= 60.0:
@@ -1181,6 +1255,18 @@ func punched(at: Vector3, dir: Vector3) -> void:
 	if role != "client":
 		say("Hé patron, c'est moi !", Color(1, 0.8, 0.6), 1.5)
 		return
+	if caractere == "raleur" and not calmed:
+		# The one everyone was waiting for: he shuts up, the room is grateful.
+		calmed = true
+		_punches = 0
+		ClientTrait.say(self, "Bon… ok, ok. Je me tais.", Color(0.85, 0.85, 1.0))
+		for o: Npc in ClientTrait.near_clients(self, 7.0):
+			o.sat += 6.0
+			if randf() < 0.4:
+				ClientTrait.say(o, ["Bien fait !", "Enfin le silence.", "Merci patron !"][randi() % 3], UiTheme.GOOD, 1.8)
+		Game.add_reputation(0.4)
+		Game.toast.emit("Le râleur s'est calmé : la salle applaudit", UiTheme.GOOD)
+		return
 	sat -= 35.0
 	Game.add_reputation(-1.0)
 	Game.incident("coup de poing", display_name)
@@ -1215,9 +1301,12 @@ func hold_action(actor: Node) -> Dictionary:
 		return {"text": "Servir %s" % display_name, "time": 1.1, "job": "serve", "verb": "Service"}
 	if ko:
 		return {"text": "Réveiller %s (verre d'eau)" % display_name, "time": 1.0, "job": "wake", "verb": "Réveil"}
+	if owes > 0 and r == "patron":
+		return {"text": "Réclamer l'ardoise de %s (%s)" % [display_name, Game.fmt(owes)], "time": 0.8, "job": "ardoise", "verb": "Ardoise"}
 	# The boss looking right at a client reads how he feels (see Player._update_focus).
 	if r == "patron" and mind and not is_trouble and state != "leave":
-		return {"text": "%s · %s" % [display_name, mind.summary(sat)], "time": 1.0, "job": "info"}
+		var who := display_name if caractere == "" else "%s (%s)" % [display_name, ClientTrait.name_of(caractere)]
+		return {"text": "%s · %s" % [who, mind.summary(sat)], "time": 1.0, "job": "info"}
 	return {}
 
 
@@ -1252,6 +1341,14 @@ func hold_done(_actor: Node, action: Dictionary) -> void:
 					Sfx.play_at("click", global_position + Vector3(0, 1.1, 0), 1.5, -10.0)
 		"refuse":
 			refuse()
+		"ardoise":
+			if owes > 0:
+				Game.add_money(owes, "Ardoise · %s" % display_name)
+				if _actor.has_method("collect_fx"):
+					_actor.collect_fx(global_position + Vector3(0, 1.3, 0), owes)
+				Sfx.play_at("cash", global_position)
+				ClientTrait.say(self, ["Ah oui… j'avais complètement oublié.", "Bon, bon, tiens.", "T'as une sacrée mémoire, toi."][randi() % 3], Color(0.85, 0.85, 1.0))
+				owes = 0
 		"wake":
 			Sfx.play_at("splat", global_position, 1.2)
 			ko_timer = 0.0
@@ -1275,3 +1372,349 @@ func hold_pos() -> Vector3:
 	if ragdoll and is_instance_valid(ragdoll):
 		return ragdoll.center()
 	return global_position
+
+
+# ---------------------------------------------------------------- traits of character
+
+## Paid for his glass: what his trait adds (a round paid by a generous mate, a scratch card).
+func _trait_paid(p: Placeable) -> void:
+	if has_meta("tournee"):
+		# A round the generous one paid for: a euro more in the till and a happy face.
+		var by: String = get_meta("tournee")
+		remove_meta("tournee")
+		sat += 5.0
+		if p:
+			p.cash = mini(p.cash + 1, int(p.data.get("cap", 60)))
+		ClientTrait.say(self, "Merci %s !" % by, UiTheme.GOOD, 1.8)
+	match caractere:
+		"grincheux":
+			if visits == 0:
+				sat += 15.0
+				ClientTrait.say(self, "Ahhh… ça va mieux. Salut tout le monde !", UiTheme.GOOD)
+		"gratteur":
+			Game.add_money(2, "Ticket à gratter · %s" % display_name)
+			if randf() < 0.12:
+				ClientTrait.say(self, "J'AI GAGNÉ ! Tournée générale !", Color(1, 0.9, 0.4), 3.0)
+				Game.toast.emit("%s a gagné au grattage et paie sa tournée" % display_name, Color(1, 0.85, 0.4))
+				round_for_table()
+			else:
+				ClientTrait.say(self, ["Perdu… comme d'hab.", "Rien. La prochaine, c'est la bonne.", "Grrr, à un numéro près !"][randi() % 3], Color(0.85, 0.85, 1.0), 1.8)
+
+
+## Le Généreux (or a lucky scratcher) buys a round for his table: those at it with nothing in
+## hand order too. No table, no round.
+func round_for_table() -> int:
+	if not _seat_ok():
+		return 0
+	var n := 0
+	for o in world.npc_root.get_children():
+		if o is Npc and o != self and o.seat == seat and o._glass == null and not o.ko \
+				and o.state in ["choose", "wander", "go", "use", "pique_reste"]:
+			o.join_round(display_name)
+			n += 1
+	if n > 0:
+		ClientTrait.say(self, "C'est ma tournée !", Color(1, 0.9, 0.5), 2.0)
+		Game.toast.emit("%s paie sa tournée : %d de plus à sa table" % [display_name, n], Color(1, 0.85, 0.4))
+	return n
+
+
+func join_round(by: String) -> void:
+	if not _seat_ok():
+		return
+	set_meta("tournee", by)
+	if target and is_instance_valid(target):
+		target.release(self)
+	target = null
+	avatar.set_process(true)
+	go_to(seat_spot())
+	_look = seat.global_position + Vector3(0, 0.75, 0)
+	state = "go_cmd"
+	timer = 40.0
+
+
+## His glass, put down on his table while he is off somewhere: he remembers it and comes
+## back for it (a pique-assiette may get there first).
+var parked: Chope
+var _parked_timer := 0.0
+var _parked_away := false
+
+
+func _table_top() -> Vector3:
+	var spot := seat_spot()
+	var c := seat.global_position
+	var p := spot.lerp(Vector3(c.x, spot.y, c.z), 0.55)
+	return Vector3(p.x, seat.global_position.y + seat.height + 0.005, p.z)
+
+
+## Leaves the glass in his hand on his table. False when he can't (no table, nearly empty).
+func _park_glass() -> bool:
+	if _glass == null or avatar.glass != _glass or not _seat_ok() or _glass.fill < 0.2 or not is_instance_valid(_glass.rb):
+		return false
+	var g := _glass
+	avatar.dropped = func(_g: Chope) -> void: pass
+	avatar.let_go()
+	avatar.dropped = _glass_dropped
+	g.grab()
+	var half := (Chope.CAN_H if g.is_can else Chope.H) * 0.5
+	g.rb.global_transform = Transform3D(Basis(), _table_top() + Vector3(0, half, 0))
+	parked = g
+	_glass = null
+	_parked_timer = maxf(timer, 8.0)
+	_parked_away = true
+	_release_stand()
+	_look = Vector3.ZERO
+	return true
+
+
+func _go_back_to_glass() -> void:
+	if parked == null or not is_instance_valid(parked.rb):
+		parked = null
+		state = "choose"
+		return
+	go_to(world.client_point(parked.rb.global_position))
+	state = "reprend"
+	timer = 30.0
+
+
+## Gone home without it: it stays there, a dirty glass for the boss.
+func _abandon_parked() -> void:
+	if parked == null:
+		return
+	if is_instance_valid(parked.rb):
+		var at := parked.rb.global_position
+		if parked.fill > 0.05:
+			Game.lost(parked.drink, parked.fill)
+		parked.rb.queue_free()
+		if world:
+			if parked.is_can:
+				world.spawn_mess("canette", Vector3(at.x, 0.0, at.z))
+			else:
+				DirtyGlass.put_down(world, at, at)
+	parked = null
+
+
+## Le Pique-assiette goes for someone's glass left on a table.
+func start_pique(owner_: Npc) -> void:
+	_drop_glass()
+	_other = owner_
+	_phase = 0
+	go_to(world.client_point(owner_.parked.rb.global_position))
+	state = "pique"
+	timer = 25.0
+
+
+## Le Dragueur goes and chats someone up.
+func start_drague(o: Npc) -> void:
+	_other = o
+	_phase = 0
+	go_to(world.client_point(o.global_position + (global_position - o.global_position).normalized() * 0.9))
+	state = "drague"
+	timer = 25.0
+
+
+## Le Chanteur off to his corner, glass in hand.
+func start_chant(at: Vector3) -> void:
+	_release_stand()
+	_phase = 0
+	go_to(at)
+	state = "chante"
+	timer = 30.0
+
+
+## Goes for someone who wronged him (his glass drunk, a can in the face…).
+func fight(o: Npc, line: String) -> void:
+	if ko or thrown or o == null or not is_instance_valid(o) or o.ko:
+		return
+	# His glass waits on his table (he'll come back for it), or it goes flying.
+	if _park_glass():
+		_parked_away = false
+	else:
+		_drop_glass()
+	if target and is_instance_valid(target):
+		target.release(self)
+	target = null
+	avatar.set_process(true)
+	_other = o
+	state = "baston"
+	timer = 10.0
+	ClientTrait.say(self, line, UiTheme.BAD, 2.0)
+
+
+## Le Maladroit: the glass slips, beer on the floor, he orders another.
+func spill() -> void:
+	if _glass == null or not is_instance_valid(_glass.rb):
+		return
+	var g := _glass
+	var at := g.rb.global_position
+	Game.lost(g.drink, g.fill)
+	avatar.dropped = func(_g: Chope) -> void: pass
+	avatar.let_go()
+	avatar.dropped = _glass_dropped
+	g.rb.queue_free()
+	_glass = null
+	world.spawn_mess("flaque", Vector3(at.x, 0.0, at.z))
+	if not g.is_can:
+		world.spawn_mess("bris", Vector3(at.x + 0.3, 0.0, at.z))
+	Sfx.play_at("splat", at, 1.3)
+	ClientTrait.say(self, ["Oups !", "Oh non, ma bière…", "C'est pas moi, c'est la table !"][randi() % 3], Color(1, 0.85, 0.6))
+	visits = maxi(0, visits - 1)
+	_release_stand()
+	_look = Vector3.ZERO
+	state = "choose"
+
+
+func _back_to_drink() -> void:
+	_other = null
+	_phase = 0
+	if _glass:
+		state = "boire"
+		_drink_spot()
+	else:
+		state = "choose"
+
+
+func _trait_state_tick(delta: float) -> void:
+	match state:
+		"reprend":
+			if parked == null or not is_instance_valid(parked.rb):
+				parked = null
+				state = "choose"
+				return
+			if arrived() or global_position.distance_to(parked.rb.global_position) < 1.0:
+				var g := parked
+				parked = null
+				var thief = g.rb.get_meta("pique") if g.rb.has_meta("pique") else null
+				if g.rb.has_meta("pique"):
+					g.rb.remove_meta("pique")
+				avatar.take(g)
+				_glass = g
+				state = "boire"
+				timer = _parked_timer
+				if _seat_ok():
+					_look = seat.global_position + Vector3(0, 0.75, 0)
+				_move_t = 999.0
+				if thief != null and is_instance_valid(thief) and not thief.ko and thief.global_position.distance_to(global_position) < 12.0:
+					Game.toast.emit("%s a bu dans le verre de %s : ça va mal finir" % [thief.display_name, display_name], UiTheme.BAD)
+					fight(thief, ["Tu bois dans mon verre, toi ?!", "Hé ! C'était MA bière !", "Elle était pleine y'a deux minutes !"][randi() % 3])
+			elif timer <= 0.0:
+				_abandon_parked()
+				state = "choose"
+		"pique":
+			if _other == null or not is_instance_valid(_other) or _other.parked == null or not is_instance_valid(_other.parked.rb):
+				_back_to_drink()
+				return
+			var g: Chope = _other.parked
+			if global_position.distance_to(g.rb.global_position) < 1.1 or arrived():
+				g.set_fill(maxf(0.0, g.fill - 0.35))
+				drunk += 0.08
+				g.rb.set_meta("pique", self)
+				_look = g.rb.global_position
+				avatar.gesture("interact-right", 0.8)
+				ClientTrait.say(self, ["Mmh, gratuit !", "Il en voudra pas, il est parti.", "Juste une gorgée…"][randi() % 3], Color(0.85, 0.85, 1.0))
+				state = "pique_reste"
+				timer = randf_range(4.0, 8.0)
+			elif timer <= 0.0:
+				_back_to_drink()
+		"pique_reste":
+			if timer <= 0.0:
+				_look = Vector3.ZERO
+				_back_to_drink()
+		"drague":
+			if _other == null or not is_instance_valid(_other) or _other.ko or _other.state == "leave":
+				_back_to_drink()
+				return
+			if _phase == 0:
+				if global_position.distance_to(_other.global_position) < 1.4 or arrived():
+					_phase = 1
+					timer = 6.0
+				elif timer <= 0.0:
+					_back_to_drink()
+				return
+			_has_dest = false
+			_look = _other.global_position + Vector3(0, 1.6, 0)
+			_other._look = global_position + Vector3(0, 1.6, 0)
+			if fmod(timer, 2.0) < delta:
+				ClientTrait.say(self, ClientTrait.DRAGUE[randi() % ClientTrait.DRAGUE.size()], Color(1, 0.8, 0.9), 1.8)
+			if timer <= 0.0:
+				var o := _other
+				var r := randf()
+				if r < 0.45:
+					o.sat -= 8.0
+					ClientTrait.say(o, ["Lâche-moi, tu veux ?", "Non merci.", "Va voir ailleurs."][randi() % 3], Color(1, 0.75, 0.55), 2.0)
+					if randf() < 0.15:
+						o.fight(self, "Bon, t'as pas compris ?!")
+				elif r < 0.7:
+					o.sat += 8.0
+					o.max_visits += 1
+					o.timer += 10.0
+					ClientTrait.say(o, ["Hihi, t'es bête.", "Bon… un dernier verre alors.", "Tu me fais rire, toi."][randi() % 3], UiTheme.GOOD, 2.0)
+				else:
+					ClientTrait.say(o, "Mouais.", Color(0.85, 0.85, 1.0), 1.5)
+				o._look = Vector3.ZERO
+				_back_to_drink()
+		"chante":
+			if _phase == 0:
+				if arrived():
+					_phase = 1
+					timer = randf_range(16.0, 24.0)
+					Game.toast.emit("%s (chanteur) pousse la chansonnette dans un coin" % display_name, Color(1, 0.85, 0.4))
+				elif timer <= 0.0:
+					_back_to_drink()
+				return
+			_look = Vector3.ZERO
+			if fmod(timer, 0.8) < delta:
+				_note()
+				avatar.gesture("emote-yes", 0.6)
+			if fmod(timer, 3.0) < delta:
+				for o: Npc in ClientTrait.near_clients(self, 7.0):
+					if o.has_meta("chant"):
+						continue
+					o.set_meta("chant", true)
+					if randf() < 0.6:
+						o.sat += 6.0
+						if o.state == "boire":
+							o.timer += 6.0
+						if randf() < 0.4:
+							ClientTrait.say(o, ["Une autre !", "Ouaiiis !", "Il chante bien, le bougre."][randi() % 3], UiTheme.GOOD, 1.6)
+					else:
+						o.sat -= 5.0
+						if randf() < 0.4:
+							ClientTrait.say(o, ["Par pitié, qu'il se taise.", "Mes oreilles…", "Faux, c'est faux !"][randi() % 3], Color(1, 0.75, 0.55), 1.6)
+			if timer <= 0.0:
+				_back_to_drink()
+		"baston":
+			if _other == null or not is_instance_valid(_other) or _other.ko or _other.thrown:
+				_back_to_drink()
+				return
+			var d := global_position.distance_to(_other.global_position)
+			if d > 1.2:
+				if not _has_dest or _dest.distance_to(_other.global_position) > 0.8:
+					go_to(_other.global_position)
+				if timer <= 0.0:
+					_back_to_drink()
+				return
+			_has_dest = false
+			_look = _other.global_position
+			avatar.gesture("attack-melee-right", 0.6)
+			Sfx.play_at("thud", global_position, 0.8)
+			var push := (_other.global_position - global_position).normalized() * 5.0 + Vector3(0, 3, 0)
+			_other.knock_out(push, self)
+			_back_to_drink()
+
+
+## A note rising from Le Chanteur's head.
+func _note() -> void:
+	var l := Label3D.new()
+	l.text = ["♪", "♫", "♬"][randi() % 3]
+	l.font_size = 72
+	l.pixel_size = 0.004
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.modulate = Color.from_hsv(randf(), 0.5, 1.0)
+	world.add_child(l)
+	var a := global_position + Vector3(randf_range(-0.2, 0.2), 1.95, randf_range(-0.2, 0.2))
+	l.global_position = a
+	var tw := l.create_tween()
+	tw.tween_property(l, "global_position", a + Vector3(randf_range(-0.4, 0.4), 0.9, randf_range(-0.4, 0.4)), 1.6)
+	tw.parallel().tween_property(l, "modulate:a", 0.0, 1.6)
+	tw.tween_callback(l.queue_free)
+	Sfx.play_at("click", global_position, randf_range(1.8, 2.6), -16.0)

@@ -52,6 +52,7 @@ static func run(main: Node, which: String) -> void:
 			"poings": await _poings()
 			"emporter": await _emporter()
 			"prendre": await _prendre()
+			"traits": await _traits()
 			"chantier": await _chantier()
 		if _main.world:
 			_main.teardown()
@@ -1802,3 +1803,154 @@ static func _tables() -> void:
 	eyes(w, tl + Vector3(1.6, 0, -1.8), tl + Vector3(0, 0.6, 0))
 	await wait(0.6)
 	await shot("tables_vue")
+
+
+## Clients' traits of character: the round at a table, the glass left on the table and the
+## pique-assiette who drinks from it (and the fight), the can thrown, the râleur boxed quiet,
+## the slate claimed, the singer in his corner, the clumsy one's puddle.
+static func _client(w: World, nm: String, at: Vector3, car := "") -> Npc:
+	var n := Npc.new()
+	w.npc_root.add_child(n)
+	n.setup(w, "rnd:%d" % (randi() % 20), nm, false)
+	n.caractere = car
+	n.avatar.drink_mult = ClientTrait.drunk_mult(car)
+	n.max_visits = 99
+	n.global_position = at
+	return n
+
+
+static func _traits() -> void:
+	var w := await _new_game(true, true)
+	var dk: String = Catalog.DRINKS.keys()[0]
+	var tbl: Placeable = null
+	for p in w.get_tree().get_nodes_in_group("placeable"):
+		if p is Placeable and int(p.data.get("standing", 0)) > 0:
+			tbl = p
+	check(tbl != null, "une table pour s'asseoir")
+	if tbl == null:
+		return
+	Game.is_open = true
+	w._spawn_t = 1e9
+	var tp := tbl.global_position
+	# Le Généreux pays his round: the two others at his table order too.
+	var g := _client(w, "Gégé", tp + Vector3(0.8, 0, 0.8), "genereux")
+	var b := _client(w, "Bébert", tp + Vector3(-0.8, 0, 0.8))
+	var c := _client(w, "Cricri", tp + Vector3(0, 0, -0.9))
+	await wait(0.4)
+	for n: Npc in [g, b, c]:
+		n._claim_seat()
+		n.state = "choose"
+	check(g._seat_ok() and b.seat == g.seat and c.seat == g.seat, "tous les trois à la même table")
+	var k := g.round_for_table()
+	check(k == 2, "le généreux paie sa tournée aux deux autres (%d)" % k)
+	check(b.state == "go_cmd" and b.has_meta("tournee"), "et ils commandent (%s)" % b.state)
+	var lone := _client(w, "Solo", tp + Vector3(5, 0, 3), "genereux")
+	await wait(0.2)
+	check(lone.round_for_table() == 0, "sans table, pas de tournée")
+	# He leaves his glass on his table and goes off.
+	for n: Npc in [b, c]:
+		n.state = "wander"
+		n.go_to(w.client_point(tp + Vector3(6, 0, 4)))
+	g.global_position = g.seat_spot()
+	g._start_drinking({"drink": dk, "fill": 1.0, "can": false})
+	await wait(0.6)
+	check(g._park_glass(), "il pose son verre sur sa table")
+	var pg: Chope = g.parked
+	check(pg != null and g._glass == null, "il s'en souvient (verre posé, mains vides)")
+	if pg == null:
+		return
+	var top := tbl.global_position.y + tbl.height
+	check(absf(pg.rb.global_position.y - Chope.H * 0.5 - top) < 0.05, "le verre est posé sur le plateau (%.2f / %.2f)" % [pg.rb.global_position.y - Chope.H * 0.5, top])
+	g.state = "wander"
+	g.go_to(w.client_point(tp + Vector3(4, 0, -3)))
+	await wait(2.5)
+	eyes(w, tp + Vector3(2.2, 0, 2.2), pg.rb.global_position)
+	await wait(0.3)
+	await shot("traits_verre_pose")
+	# The pique-assiette helps himself.
+	var p := _client(w, "Pique", tp + Vector3(-3, 0, 2), "pique")
+	await wait(0.3)
+	check(ClientTrait.parked_glass_for(p) == g, "le pique-assiette repère le verre posé")
+	p.start_pique(g)
+	var before := pg.fill
+	for i in 40:
+		await wait(0.25)
+		if p.state == "pique_reste":
+			break
+	check(p.state == "pique_reste" and pg.fill < before - 0.2, "il boit dedans (%s, %.2f → %.2f)" % [p.state, before, pg.fill])
+	await shot("traits_pique")
+	# The owner comes back for it, sees who drank it: fight.
+	g._parked_away = false
+	g._go_back_to_glass()
+	for i in 60:
+		await wait(0.25)
+		if g.state != "reprend":
+			break
+	check(not pg.rb.has_meta("pique") and is_instance_valid(pg.rb), "il a repris son verre")
+	check(g.state == "baston" or p.ko, "et il cherche la bagarre au pique-assiette (%s)" % g.state)
+	for i in 40:
+		await wait(0.25)
+		if p.ko:
+			break
+	check(p.ko, "le pique-assiette finit par terre")
+	for i in 60:
+		await wait(0.25)
+		if g._glass == pg:
+			break
+	check(g._glass == pg and g.parked == null, "puis il reprend son verre posé pendant la bagarre (%s)" % g.state)
+	await wait(1.0)
+	await shot("traits_baston")
+	# Le Con throws his empty can.
+	var con := _client(w, "Leconn", tp + Vector3(3, 0, -2), "con")
+	var vic := _client(w, "Victime", tp + Vector3(5, 0, -1))
+	await wait(0.4)
+	var sat0: float = vic.sat
+	Game.reputation = 5.0
+	var rep0 := Game.reputation
+	ClientTrait.throw_can(con, vic)
+	await wait(1.0)
+	check(vic.sat <= sat0 - 11.0, "la canette jetée touche sa victime (%.0f → %.0f)" % [sat0, vic.sat])
+	check(Game.reputation < rep0, "et ça coûte en réputation")
+	# Le Râleur: a punch and he's quiet, the room is grateful.
+	var r := _client(w, "Raleur", tp + Vector3(2, 0, 3), "raleur")
+	var nb := _client(w, "Voisin", tp + Vector3(3, 0, 3.5))
+	await wait(0.4)
+	var rs: float = r.sat
+	var ns: float = nb.sat
+	r.punched(r.global_position + Vector3(0, 1.5, 0), Vector3(1, 0, 0))
+	check(r.calmed and not r.ko, "le râleur boxé se calme")
+	check(absf(r.sat - rs) < 1.0 and nb.sat > ns + 3.0, "sans se vexer, et le voisin est content (%.0f → %.0f)" % [ns, nb.sat])
+	# Le Fantôme: the slate is claimed.
+	var f := _client(w, "Fanfan", tp + Vector3(-2, 0, -3), "fantome")
+	await wait(0.3)
+	f.owes = 6
+	var ha := f.hold_action(w.player)
+	check(ha.get("job", "") == "ardoise", "on peut réclamer l'ardoise (%s)" % ha.get("text", ""))
+	var m0 := Game.money
+	f.hold_done(w.player, {"job": "ardoise"})
+	check(Game.money == m0 + 6 and f.owes == 0, "il paie son ardoise (%d €)" % (Game.money - m0))
+	# Le Chanteur off to a corner.
+	var ch := _client(w, "Dalida", tp + Vector3(1, 0, -3), "chanteur")
+	await wait(0.3)
+	var at := ClientTrait.corner_for(ch)
+	check(w.is_inside(at) and not w.in_clutter(at), "son coin est dans la salle, libre")
+	ch.start_chant(at)
+	for i in 60:
+		await wait(0.25)
+		if ch._phase == 1:
+			break
+	check(ch.state == "chante" and ch._phase == 1, "il chante dans son coin (%s)" % ch.state)
+	await wait(1.0)
+	eyes(w, ch.global_position + Vector3(1.5, 0, 1.5), ch.global_position + Vector3(0, 1.4, 0))
+	await wait(0.3)
+	await shot("traits_chanteur")
+	# Le Maladroit spills it.
+	var md := _client(w, "Gaffeur", tp + Vector3(-3, 0, -1), "maladroit")
+	await wait(0.3)
+	md._start_drinking({"drink": dk, "fill": 1.0, "can": false})
+	await wait(0.5)
+	var mess := w.get_tree().get_nodes_in_group("mess").size()
+	md.spill()
+	await wait(0.3)
+	check(md._glass == null, "le maladroit a renversé son verre")
+	check(w.get_tree().get_nodes_in_group("mess").size() > mess, "flaque par terre")
