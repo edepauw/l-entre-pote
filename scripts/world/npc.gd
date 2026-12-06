@@ -70,6 +70,7 @@ var _state_before_fall := ""
 static var _last_thought_ms := -100000
 const THOUGHT_GAP_MS := 2500
 ## What a need that can't be answered is called in tonight's complaints.
+const ROOM := 0.75               # m he keeps from whoever stands where he is going
 const NEED_COMPLAINT := {"vessie": "toilettes", "faim": "faim", "soif": "soif", "ennui": "attente"}
 ## His trait of character (ClientTrait.ALL), "" for troublemakers and staff.
 var caractere := ""
@@ -569,12 +570,48 @@ func _choose() -> void:
 		timer = 40.0
 		return
 	target = best
-	slot = best.free_slot()
+	slot = _roomy_slot(best)
 	best.reserve(slot, self)
 	var sw := best.slot_world(slot)
-	go_to(sw[0])
+	go_to(_room_at(sw[0], best.global_position))
 	state = "go"
 	timer = 40.0
+
+
+## The free place of `p` with the most room round it: at a table that is also the bar, the
+## places at the bar are the seats of those sitting at it (he would walk into them).
+func _roomy_slot(p: Placeable) -> int:
+	var best := p.free_slot()
+	var best_room := -1.0
+	for i in p.slot_users.size():
+		if p.slot_users[i] != null and is_instance_valid(p.slot_users[i]):
+			continue
+		var room := _room((p.slot_world(i)[0] as Vector3))
+		if room > best_room:
+			best_room = room
+			best = i
+	return best
+
+
+## How far the nearest other person is from `at` (flat), up to 9 m.
+func _room(at: Vector3) -> float:
+	var near := 9.0
+	for o in world.npc_root.get_children():
+		if o is Npc and o != self and not o.ko and not o.thrown:
+			near = minf(near, Vector2(o.global_position.x - at.x, o.global_position.z - at.z).length())
+	return near
+
+
+## `at`, or a step back from the thing (away from `center`) while someone stands there.
+func _room_at(at: Vector3, center: Vector3) -> Vector3:
+	if _room(at) >= ROOM:
+		return at
+	var out := Vector3(at.x - center.x, 0.0, at.z - center.z).normalized()
+	for k in [1, 2]:
+		var p := world.client_point(at + out * ROOM * k)
+		if _room(p) >= ROOM:
+			return p
+	return world.client_point(at + out * ROOM * 2.0)
 
 
 func _start_use() -> void:

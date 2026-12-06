@@ -12,7 +12,8 @@ signal message(msg: Dictionary)
 ## A parcel dropped at the door right now (express delivery of the first day).
 signal parcel_arrived(id: String)
 
-const SAVE_PATH := "user://entrepotes.json"
+## The tests (--test=…) keep their own save: they wipe it, and must never touch the player's.
+static var SAVE_PATH := "user://entrepotes_tests.json" if " ".join(OS.get_cmdline_user_args()).contains("--test=") else "user://entrepotes.json"
 const DAY_START := 16.0 * 60.0
 const LAST_CALL := 26.0 * 60.0   # 2 h du matin
 const MINUTES_PER_SECOND := 1.25  # 10 h of night = 8 min of play

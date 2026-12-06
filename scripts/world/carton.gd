@@ -102,6 +102,10 @@ func hold_action(actor: Node) -> Dictionary:
 	var kind: String = actor.carry_kind()
 	var c: Dictionary = actor.carry
 	var toggle := {"text": "Fermer le carton", "job": "c_fermer"} if open else {"text": "Ouvrir le carton", "job": "c_ouvrir"}
+	if left <= 0 and kind == "canette" and Player.cans_of(c).any(func(h: Dictionary) -> bool: return h.drink == drink):
+		if not open:
+			return {"text": "Ouvrir le carton de %s pour y remettre tes canettes" % _name(), "job": "c_ouvrir", "time": 0.0}
+		return {"text": "Remettre une %s dans le carton" % _name(), "job": "c_remettre", "time": 0.0, "alt": toggle}
 	if left <= 0:
 		if kind == "" or (kind == "carton_vide" and int(c.get("n", 1)) < 4):
 			return {"text": "Prendre le carton vide (pour la poubelle)", "job": "c_vide", "time": 0.0, "alt": toggle}
@@ -113,11 +117,15 @@ func hold_action(actor: Node) -> Dictionary:
 			if kind == "":
 				a["alt"] = {"text": "Porter le carton", "job": "c_porter"}
 			return a
+		# One of his in hand and room in the carton: [F] puts it back ([E] when his hands are full).
+		var back := {"text": "Remettre une %s dans le carton" % _name(), "job": "c_remettre", "time": 0.0}
+		var can_back := left < Catalog.PACK and held.any(func(h: Dictionary) -> bool: return h.drink == drink)
 		if held.size() < Player.MAX_CANS:
 			var more := " · %d en main" % held.size() if held.size() > 0 else ""
-			return {"text": "Prendre une %s (tiède, %d dans le carton)%s" % [_name(), left, more], "job": "c_canette", "time": 0.0, "alt": toggle}
-		if left < Catalog.PACK and held.any(func(h: Dictionary) -> bool: return h.drink == drink):
-			return {"text": "Remettre une %s dans le carton" % _name(), "job": "c_remettre", "time": 0.0, "alt": toggle}
+			return {"text": "Prendre une %s (tiède, %d dans le carton)%s" % [_name(), left, more], "job": "c_canette", "time": 0.0, "alt": back if can_back else toggle}
+		if can_back:
+			back["alt"] = toggle
+			return back
 		return {"text": "Tu as déjà %d canettes en main" % held.size(), "job": "hint", "time": 1.0, "alt": toggle}
 	if kind == "packs":
 		if Supermarche.packs_in(c) >= Supermarche.MAX_PACKS:

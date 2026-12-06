@@ -54,6 +54,7 @@ static func run(main: Node, which: String) -> void:
 			"prendre": await _prendre()
 			"traits": await _traits()
 			"ventre": await _ventre()
+			"foule": await _foule()
 			"chantier": await _chantier()
 			"entree": await _entree()
 			"paiement": await _paiement()
@@ -1685,6 +1686,25 @@ static func _prendre() -> void:
 	await wait(0.5)
 	check(pl._carry_view.get_child_count() == 4, "on les voit toutes les 4 (%d)" % pl._carry_view.get_child_count())
 	await shot("carton_4_canettes")
+	# Back in the carton: [E] with full hands, [F] otherwise; even into the empty carton.
+	var left0 := box.left
+	a = box.hold_action(pl)
+	check(a.get("job", "") == "c_remettre", "mains pleines : [E] remettre (%s)" % a.get("text", ""))
+	box.hold_done(pl, a)
+	await wait(0.6)
+	check(Player.cans_of(pl.carry).size() == 3 and box.left == left0 + 1, "une canette retourne dans le carton (%d en main, %d dedans)" % [Player.cans_of(pl.carry).size(), box.left])
+	a = box.hold_action(pl)
+	check(a.get("job", "") == "c_canette" and a.get("alt", {}).get("job", "") == "c_remettre", "[E] en reprendre une, [F] remettre")
+	box.hold_done(pl, a.alt)
+	await wait(0.6)
+	check(box.left == left0 + 2, "et une autre avec [F] (%d dedans)" % box.left)
+	box.left = 0
+	box.refresh()
+	a = box.hold_action(pl)
+	check(a.get("job", "") == "c_remettre", "même dans le carton vide (%s)" % a.get("text", ""))
+	box.hold_done(pl, a)
+	await wait(0.6)
+	check(box.left == 1, "elle y est (%d)" % box.left)
 	# Two clients, two orders: each gets his own beer, the can in hand flies to him.
 	pl.carry = {}
 	await wait(0.4)
@@ -2294,3 +2314,36 @@ static func _ventre() -> void:
 			p.tick(1.0 / 60.0, [a, b], i)
 		await w.get_tree().process_frame
 	await shot("ventre_marche")
+
+
+## The small bar full (3 at the camping table, takeaways at the counter that is the same table):
+## nobody stands in anyone, nobody keeps jerking about where he waits.
+static func _foule() -> void:
+	var w := await _new_game(true, true)
+	_stock(w, {"kro": 12})
+	Game.money = 200
+	Bar.of(w).refresh()
+	Engine.time_scale = 2.0
+	w.toggle_open()
+	var last := {}
+	var jumps := {}
+	var close := 0
+	var frames := 0
+	for k in 3000:
+		await w.get_tree().physics_frame
+		var ns := []
+		for c in w.npc_root.get_children():
+			if c is Npc and not c.ko:
+				ns.append(c)
+				var av: Vector3 = c.avatar.global_position
+				if last.has(c) and c.state == "commande" and av.distance_to(last[c]) > 0.015:
+					jumps[c.display_name + ":" + c.state] = jumps.get(c.display_name + ":" + c.state, 0) + 1
+				last[c] = av
+		frames += 1
+		for i in ns.size():
+			for j in range(i + 1, ns.size()):
+				if ns[i].state in ["commande", "go_cmd", "boire"] and ns[j].state in ["commande", "go_cmd", "boire"] and ns[i].avatar.global_position.distance_to(ns[j].avatar.global_position) < 0.5:
+					close += 1
+	Engine.time_scale = 1.0
+	check(jumps.is_empty(), "personne ne gigote en attendant (%s)" % jumps)
+	check(close < frames / 50, "personne ne se rentre dedans (%d images sur %d)" % [close, frames])
