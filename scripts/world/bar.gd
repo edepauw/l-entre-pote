@@ -262,13 +262,20 @@ func _fill_fridge(fly_from = null) -> void:
 				missing -= 1
 
 
+var last_slot := -1                  # the slot a can last went to (_set_slot)
+var last_taken := Vector3.ZERO       # where the can last taken out was
+
+
 func _set_slot(k: int, d: String) -> void:
 	_can_shown[k] = d
 	var c := _cans.get_node_or_null("c%d" % k) as Node3D
 	if d == "":
 		if c:
+			if c.visible:
+				last_taken = c.global_position
 			c.visible = false
 		return
+	last_slot = k
 	if c == null:
 		c = Props.blend("bar/canette")
 		c.name = "c%d" % k
@@ -537,6 +544,8 @@ func pour(i: int, delta: float, who: Node3D) -> void:
 		g.position = Vector3(tap_x(i), 1.066, -0.04)
 		add_child(g)
 		under[i] = g
+		if who.has_method("land_on"):
+			who.land_on(g)
 		Sfx.play_at("click", g.global_position, 1.7, -12.0)
 	var g: Glass = under[i]
 	if g.drink != d and g.fill > 0.02:
@@ -757,9 +766,14 @@ func point_done(p: BarPoint, actor: Node, a: Dictionary) -> void:
 			actor.carry = {}
 			Sfx.play_at("unlock", p.global_position)
 			refresh()
+			if kegs[p.index] and actor.has_method("land_on"):
+				actor.land_on(kegs[p.index])
 		"keg_out":
+			var kp: Vector3 = kegs[p.index].global_position if kegs[p.index] else p.global_position
 			Game.taps[p.index] = Game._no_keg()
 			actor.carry = {"kind": "fut", "drink": d, "full": false}
+			if actor.has_method("take_from"):
+				actor.take_from(kp)
 			Sfx.play_at("thud", p.global_position, 1.4, -6.0)
 			refresh()
 		"ranger":
@@ -770,12 +784,19 @@ func point_done(p: BarPoint, actor: Node, a: Dictionary) -> void:
 			var cd := can_to_take()
 			if cd != "" and (actor.carry as Dictionary).is_empty() and take_can(cd):
 				actor.carry = {"kind": "canette", "drink": cd}
+				if actor.has_method("take_from"):
+					actor.take_from(last_taken)
 				Sfx.play_at("click", p.global_position, 1.4, -10.0)
 		"can_back":
 			var bd: String = actor.carry.drink
 			Game.cans[bd] = int(Game.cans.get(bd, 0)) + 1
 			actor.carry = {}
+			last_slot = -1
 			refresh()
+			var sk := last_slot
+			var slot := _cans.get_node_or_null("c%d" % sk) as Node3D if sk >= 0 else null
+			if slot and actor.has_method("land_on"):
+				actor.land_on(slot, func() -> void: slot.visible = _can_shown[sk] != "")
 		"wash":
 			var n := int(actor.carry.get("verres", 0))
 			actor.carry = {}

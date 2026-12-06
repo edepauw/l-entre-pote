@@ -474,7 +474,9 @@ func _update_carry_view(delta: float) -> void:
 		for mi: MeshInstance3D in _carry_view.find_children("*", "MeshInstance3D", true, false):
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if kind != "" and was == "":
-			_fly_in_from(_handoff_pos())
+			_fly_in_from(_take_from if _take_from is Vector3 else _handoff_pos())
+		_take_from = null
+		_land_to = null
 	_open_top_pack(delta)
 	var sway := Vector3(sin(_bob) * 0.012, absf(cos(_bob)) * -0.015, 0.0)
 	_carry_base = _carry_base.lerp(sway, minf(1.0, delta * 8.0))
@@ -492,9 +494,30 @@ var _carry_base := Vector3.ZERO
 var _fly_in := 0.0
 var _fly_off := Vector3.ZERO
 var _fly_rot := 0.0
+var _fly_anchor := Vector3.ZERO
+var _fly_src := Vector3.ZERO      # where it comes from, in the world (he may turn meanwhile)
 var _flying_off: Array = []     # [node, from Transform3D, to Vector3, t, spin]
 var _last_focus_pos := Vector3.ZERO
 var _last_focus_t := -10.0
+var _land_to: Node3D = null       # where what he puts down really goes (land_on)
+var _land_reveal := Callable()
+var _take_from = null             # where what he takes really comes from (take_from)
+
+
+## What he just put down is `n` (a can on the fridge shelf, the glass in a client's hand…):
+## the very thing in his hands flies there and becomes it. `n` stays hidden until it lands,
+## then `reveal` shows it (default: n.visible = true). Call it right after emptying carry.
+func land_on(n: Node3D, reveal := Callable()) -> void:
+	if n == null or not is_instance_valid(n):
+		return
+	_land_to = n
+	_land_reveal = reveal
+	n.visible = false
+
+
+## What he just took was at `p` (the can's place on the shelf…): it flies from there.
+func take_from(p: Vector3) -> void:
+	_take_from = p
 
 
 ## Where the thing he takes comes from, or goes to: what he aims at (or aimed at a moment
@@ -520,9 +543,10 @@ func _fly_in_from(from: Vector3) -> void:
 		var c := _carry_view.get_child(0)
 		if c is Node3D:
 			anchor = (c as Node3D).position
-	_fly_off = camera.to_local(from) - anchor
-	# Not from behind his head: it comes from in front at worst.
-	_fly_off.z = minf(_fly_off.z, 0.0)
+		elif c.get_child_count() > 0 and c.get_child(0) is Node3D:
+			anchor = (c.get_child(0) as Node3D).position
+	_fly_anchor = anchor
+	_fly_src = from
 	_fly_in = 1.0
 	_fly_rot = randf_range(-0.6, 0.6)
 
@@ -537,11 +561,21 @@ func _throw_off(c: Node, kind: String) -> void:
 	_carry_view.remove_child(n)
 	world.add_child(n)
 	n.global_transform = tr
+	if _land_to and is_instance_valid(_land_to):
+		# The real destination: it lands exactly on the thing it becomes.
+		var off := Transform3D.IDENTITY
+		var vis := n.get_node_or_null("Canette") as Node3D
+		if vis and _land_to.get_node_or_null("Canette") == null:
+			off = vis.transform.affine_inverse()
+		_flying_off.append([n, tr, Vector3.ZERO, 0.0, 0.0, false, _land_to, off, _land_reveal])
+		_land_to = null
+		_land_reveal = Callable()
+		return
 	var to := _handoff_pos()
 	if kind == "packs":
 		# The empty cartons go on the floor at his feet, folded away.
 		to = global_position + aim_dir() * Vector3(1, 0, 1) * 0.6 + Vector3(0, 0.1, 0)
-	_flying_off.append([n, tr, to, 0.0, randf_range(-1.0, 1.0), kind == "packs"])
+	_flying_off.append([n, tr, to, 0.0, randf_range(-1.0, 1.0), kind == "packs", null, Transform3D.IDENTITY, Callable()])
 
 
 func _fly_carry(delta: float) -> void:
@@ -552,7 +586,12 @@ func _fly_carry(delta: float) -> void:
 		_fly_in = maxf(0.0, _fly_in - delta / FLY_TIME)
 		var e := _fly_in * _fly_in * (3.0 - 2.0 * _fly_in)
 		var arc := Vector3(0, sin(e * PI) * 0.12, 0)
-		_carry_view.position += _fly_off * e + arc
+		_fly_off = camera.to_local(_fly_src) - _fly_anchor
+		# Not from behind his head: it comes from in front at worst.
+		_fly_off.z = minf(_fly_off.z, 0.0)
+		# Turning about the thing itself, not about the camera (it starts right where it was).
+		var rot := Basis(Vector3.BACK, _fly_rot * e)
+		_carry_view.position += _fly_off * e + arc + _fly_anchor - rot * _fly_anchor
 		_carry_view.rotation = Vector3(0, 0, _fly_rot * e)
 	elif _carry_view.rotation != Vector3.ZERO:
 		_carry_view.rotation = Vector3.ZERO
@@ -566,6 +605,27 @@ func _fly_carry(delta: float) -> void:
 		var t: float = minf(1.0, f[3])
 		var e := t * t * (3.0 - 2.0 * t)
 		var from: Transform3D = f[1]
+		var dest = f[6]
+		if dest != null:
+			if not is_instance_valid(dest):
+				n.queue_free()
+				_flying_off.remove_at(k)
+				continue
+			# Onto the real thing, its place and its turn: then it is that thing.
+			var goal: Transform3D = (dest as Node3D).global_transform * (f[7] as Transform3D)
+			var q := from.basis.get_rotation_quaternion().slerp(goal.basis.get_rotation_quaternion(), e)
+			var sc := from.basis.get_scale().lerp(goal.basis.get_scale(), e)
+			var pos := from.origin.lerp(goal.origin, e) + Vector3(0, sin(e * PI) * 0.15, 0)
+			n.global_transform = Transform3D(Basis(q).scaled(sc), pos)
+			if t >= 1.0:
+				n.queue_free()
+				_flying_off.remove_at(k)
+				var rv: Callable = f[8]
+				if rv.is_valid():
+					rv.call()
+				else:
+					(dest as Node3D).visible = true
+			continue
 		var to: Vector3 = f[2]
 		var at := from.origin.lerp(to, e) + Vector3(0, sin(e * PI) * (0.35 if f[5] else 0.18), 0)
 		n.global_transform = Transform3D(from.basis.rotated(Vector3.UP, float(f[4]) * e), at)

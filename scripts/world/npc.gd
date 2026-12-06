@@ -1247,6 +1247,8 @@ func hold_done(_actor: Node, action: Dictionary) -> void:
 					avatar.gesture("emote-no", 1.0)
 				if receive(info):
 					_actor.carry = {}
+					if _glass and is_instance_valid(_glass.rb) and _actor.has_method("land_on"):
+						_actor.land_on(_glass.rb)
 					Sfx.play_at("click", global_position + Vector3(0, 1.1, 0), 1.5, -10.0)
 		"refuse":
 			refuse()

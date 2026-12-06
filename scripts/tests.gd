@@ -1566,21 +1566,67 @@ static func _prendre() -> void:
 	var fwd := -b._cooler.global_basis.z
 	eyes(w, fp + fwd * 1.3, fp + Vector3(0, 0.6, 0))
 	await wait(0.5)
-	w.player._last_focus_pos = b._cooler_point.global_position
-	w.player._last_focus_t = Time.get_ticks_msec() / 1000.0
-	w.player.carry = {"kind": "canette", "drink": Catalog.DRINKS.keys()[0]}
-	await wait(0.1)
+	Game.cans = {Catalog.DRINKS.keys()[0]: 6}
+	b.refresh()
+	await wait(0.2)
+	var cp := b._cooler_point
+	var taken := b._can_shown.count("")
+	b.point_done(cp, w.player, {"job": "canette"})
+	check(w.player.carry_kind() == "canette", "canette prise au frigo")
+	check(b._can_shown.count("") == taken + 1, "une place vide sur l'étagère")
+	var src: Vector3 = b.last_taken
+	await w.get_tree().process_frame
+	var v0: Vector3 = (w.player._carry_view.get_child(0) as Node3D).global_position
+	var f0: float = w.player._fly_in
+	var cam: Camera3D = w.player.camera
+	var dd := cam.to_local(v0).distance_to(cam.to_local(src))
+	check(dd < 0.15 + (1.0 - f0) * 1.5, "elle part de sa place sur l'étagère (%.2f m, vol %.2f)" % [dd, f0])
 	await shot("prendre_vol")
 	await wait(0.5)
 	await shot("prendre_main")
-	w.player._last_focus_pos = b._cooler_point.global_position
-	w.player._last_focus_t = Time.get_ticks_msec() / 1000.0
-	w.player.carry = {}
-	await wait(0.12)
+	# Back in the fridge: the very can in his hand lands on a shelf place, no double.
+	b.point_done(cp, w.player, {"job": "can_back"})
+	var sk: int = b.last_slot
+	var slot := b._cans.get_node("c%d" % sk) as Node3D
+	await wait(0.05)
+	check(w.player._flying_off.size() == 1, "la canette posée vole")
+	check(not slot.visible, "sa place reste vide tant qu'elle vole (pas de deuxième canette)")
 	await shot("poser_vol")
-	check(w.player._flying_off.size() == 1, "la canette posée vole vers le frigo")
+	var fl: Node3D = w.player._flying_off[0][0] if w.player._flying_off.size() > 0 else null
+	var last := Vector3.ZERO
+	for i in 30:
+		if is_instance_valid(fl):
+			last = fl.global_position
+		await wait(0.02)
+	check(w.player._flying_off.is_empty(), "elle a atterri")
+	check(slot.visible, "et c'est elle qui est dans le frigo")
+	check(last.distance_to(slot.global_position) < 0.12, "pile à sa place (%.2f m)" % last.distance_to(slot.global_position))
+	await shot("poser_frigo")
+	# Handed to a client: the can in his hand is the one that lands in the client's hand.
+	var n := Npc.new()
+	w.npc_root.add_child(n)
+	n.setup(w, "rnd:7", "Dédé", false)
+	n.global_position = fp + fwd * 1.3 + w.player.aim_dir() * Vector3(1, 0, 1) * 1.0
+	await wait(0.4)
+	var dk: String = Catalog.DRINKS.keys()[0]
+	w.player.carry = {"kind": "canette", "drink": dk}
 	await wait(0.5)
-	check(w.player._flying_off.is_empty(), "puis disparaît")
+	n.order = dk
+	n.state = "commande"
+	n.hold_done(w.player, {"job": "give"})
+	await wait(0.05)
+	var crb: Node3D = n._glass.rb if n._glass else null
+	check(crb != null and not crb.visible, "la canette du client reste cachée tant que la mienne vole")
+	var fl2: Node3D = w.player._flying_off[0][0] if w.player._flying_off.size() > 0 else null
+	var last2 := Vector3.ZERO
+	var gap := 9.0
+	for i in 30:
+		if is_instance_valid(fl2) and crb:
+			last2 = fl2.global_position
+			gap = last2.distance_to(crb.global_position)
+		await wait(0.02)
+	check(crb != null and crb.visible, "puis c'est elle qu'il a en main")
+	check(gap < 0.15, "elle arrive dans sa main (%.2f m)" % gap)
 
 
 ## No place left at a table: the client takes his can at the bar and goes off with it.
