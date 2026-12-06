@@ -396,6 +396,7 @@ func _load_layout(d: Dictionary) -> void:
 	for md in d.get("mess", []):
 		spawn_mess(md.k, Vector3(md.x, md.y, md.z))
 	Carton.load_all(self, d.get("cartons", null), BAR_START)
+	EmptyCan.load_all(self, d.get("vides", []))
 
 
 func layout_data() -> Dictionary:
@@ -407,7 +408,7 @@ func layout_data() -> Dictionary:
 	for m in mess_root.get_children():
 		if m is Mess and m.is_in_group("mess"):
 			mess.append({"k": m.kind, "x": snappedf(m.position.x, 0.01), "y": snappedf(m.position.y, 0.01), "z": snappedf(m.position.z, 0.01)})
-	return {"structure": structure.save_data(), "placed": placed, "mess": mess, "cartons": Carton.save_all(self)}
+	return {"structure": structure.save_data(), "placed": placed, "mess": mess, "cartons": Carton.save_all(self), "vides": EmptyCan.save_all(self)}
 
 
 func save_game() -> void:
@@ -1228,6 +1229,10 @@ func trash_factor(pos: Vector3) -> float:
 
 func spawn_mess(kind: String, pos: Vector3) -> void:
 	if mess_root.get_child_count() > 70:
+		return
+	if kind == "canette":
+		# Never a crushed can out of nowhere: an old save's is a real empty can (EmptyCan).
+		EmptyCan.spawn(self, "", pos)
 		return
 	var lv := clampi(int(floor((pos.y + 0.8) / Structure.LEVEL_H)), 0, 2)
 	var m := Mess.create(kind)

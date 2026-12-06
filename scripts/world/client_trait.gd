@@ -188,11 +188,16 @@ static func throw_can(n: Npc, victim: Npc) -> void:
 		c.global_position = a.lerp(e, t) + Vector3(0, sin(t * PI) * 1.2, 0)
 		c.rotation = Vector3(t * 16.0, t * 7.0, 0), 0.0, 1.0, 0.6)
 	tw.tween_callback(func() -> void:
+		var hit_at := victim.global_position + Vector3(0, 1.55, 0) if is_instance_valid(victim) else a
 		if is_instance_valid(c):
+			hit_at = c.global_position
 			c.queue_free()
 		if not is_instance_valid(victim):
 			return
-		w.spawn_mess("canette", Vector3(victim.global_position.x, 0.0, victim.global_position.z))
+		# It bounces off his head and falls: the can, empty, on the floor.
+		var back := (victim.global_position - a)
+		back.y = 0.0
+		EmptyCan.spawn(w, "", hit_at, -back.normalized() * 1.5 + Vector3(0, 2.0, 0))
 		Sfx.play_at("thud", victim.global_position, 1.8, -6.0)
 		if victim.ko:
 			return

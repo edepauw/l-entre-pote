@@ -950,13 +950,13 @@ func _glass_dropped(g: Chope) -> void:
 	if g.fill > 0.05:
 		# Spilt on the way down: beer paid for, but on the floor.
 		Game.lost(g.drink, g.fill)
+	if world and g.is_can:
+		# A can: it falls from his hand and lies where it ends up, for someone to pick up.
+		EmptyCan.adopt(world, g)
+		return
 	g.rb.queue_free()
 	if world:
-		if g.is_can:
-			# A can: crushed and dropped where he stands, for someone to pick up.
-			world.spawn_mess("canette", Vector3(at.x, 0.0, at.z))
-		else:
-			DirtyGlass.put_down(world, at, global_position)
+		DirtyGlass.put_down(world, at, global_position)
 
 
 func _exit_tree() -> void:
@@ -1524,11 +1524,11 @@ func _abandon_parked() -> void:
 		var at := parked.rb.global_position
 		if parked.fill > 0.05:
 			Game.lost(parked.drink, parked.fill)
-		parked.rb.queue_free()
-		if world:
-			if parked.is_can:
-				world.spawn_mess("canette", Vector3(at.x, 0.0, at.z))
-			else:
+		if world and parked.is_can:
+			EmptyCan.adopt(world, parked)
+		else:
+			parked.rb.queue_free()
+			if world:
 				DirtyGlass.put_down(world, at, at)
 	parked = null
 

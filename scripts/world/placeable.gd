@@ -271,6 +271,9 @@ func hold_action(actor: Node) -> Dictionary:
 		return {}
 	if data.get("kind", "") == "trash" and actor.get("carry") != null and actor.carry.get("kind", "") == "fut" and not actor.carry.get("full", true):
 		return {"text": "Jeter le fût vide", "time": 0.8, "job": "jeter", "verb": "Poubelle"}
+	if data.get("kind", "") == "trash" and actor.get("carry") != null and actor.carry.get("kind", "") == "vides":
+		var nv: int = (actor.carry.get("drinks", []) as Array).size()
+		return {"text": "Jeter %s" % ("la canette vide" if nv <= 1 else "les %d canettes vides" % nv), "time": 0.0, "job": "jeter", "verb": "Poubelle"}
 	if data.get("kind", "") == "trash" and actor.get("carry") != null and actor.carry.get("kind", "") == "carton_vide":
 		var n := int(actor.carry.get("n", 1))
 		return {"text": "Jeter %s" % ("le carton vide" if n <= 1 else "les %d cartons vides" % n), "time": 0.0, "job": "jeter", "verb": "Poubelle"}

@@ -128,7 +128,7 @@ const ITEMS := {
 	# The boss's first bar ("bar": clients order at it, like the zinc): the till on it
 	# (Props._table_camping, Bar.setup_table); the cans in their cartons, then in fridges.
 	"table_camping": {"name": "Table de camping", "desc": "Pliante, un peu bancale : ton premier bar. La caisse dessus, les cartons de canettes à côté. Les clients y prennent leur canette et repartent : pour qu'ils restent, il faut des tables.", "kind": "attraction", "bar": true, "price": 40, "level": 0, "model": "proc:table_camping", "size": Vector2(1.55, 1.0), "height": 0.9,
-		"earn": 3, "use_time": 7.0, "slots": 3, "cap": 60, "wear": 0.6, "mess": 0.25, "messes": ["canette"], "anim": "interact-right", "fun": 1.0, "serves": {"soif": 70}, "ambiance": 0.1},
+		"earn": 3, "use_time": 7.0, "slots": 3, "cap": 60, "wear": 0.6, "mess": 0.0, "messes": [], "anim": "interact-right", "fun": 1.0, "serves": {"soif": 70}, "ambiance": 0.1},
 	"mange_debout": {"name": "Mange-debout", "desc": "Table haute pour deux, on y pose son verre.", "kind": "deco", "price": 90, "level": 0, "model": "deco/mange_debout", "scale": 1.0, "size": Vector2(0.8, 0.8), "ambiance": 0.4, "standing": 2},
 	"cartons": {"name": "Pile de cartons", "desc": "Laissée par l'ancien proprio. Moche.", "kind": "deco", "price": 0, "level": 99, "model": "deco/cartons", "scale": 1.0, "size": Vector2(1.9, 1.3), "ambiance": -2.0, "junk": true},
 	"plante": {"name": "Plante en pot", "desc": "Une plante verte.", "kind": "deco", "price": 60, "level": 0, "model": "furniture/pottedPlant", "scale": 2.4, "ambiance": 1.0},
@@ -141,7 +141,7 @@ const ITEMS := {
 	"enceinte": {"name": "Enceinte", "desc": "Une enceinte, la musique porte plus loin.", "kind": "deco", "price": 200, "level": 1, "model": "furniture/speaker", "scale": 2.4, "ambiance": 2.0},
 	"canape": {"name": "Canapé", "desc": "Les clients s'y assoient entre deux parties.", "kind": "deco", "price": 260, "level": 2, "model": "furniture/loungeSofa", "scale": 2.4, "ambiance": 1.5},
 	"tapis": {"name": "Grand tapis", "desc": "Un grand tapis.", "kind": "deco", "price": 110, "level": 2, "model": "furniture/rugRounded", "scale": 2.4, "ambiance": 1.0, "flat": true},
-	"distrib": {"name": "Distributeur de boissons", "desc": "Vend des canettes tout seul, rapporte un peu.", "kind": "attraction", "price": 550, "level": 2, "model": "arcade/vending-machine", "scale": 2.6, "size": Vector2(1.3, 1.2), "earn": 2, "use_time": 3.0, "slots": 1, "cap": 40, "wear": 2.0, "mess": 0.3, "messes": ["canette"], "anim": "interact-right", "fun": 0.6, "serves": {"soif": 50}},
+	"distrib": {"name": "Distributeur de boissons", "desc": "Vend des canettes tout seul, rapporte un peu.", "kind": "attraction", "price": 550, "level": 2, "model": "arcade/vending-machine", "scale": 2.6, "size": Vector2(1.3, 1.2), "earn": 2, "use_time": 3.0, "slots": 1, "cap": 40, "wear": 2.0, "mess": 0.3, "messes": ["flaque"], "anim": "interact-right", "fun": 0.6, "serves": {"soif": 50}},
 	"palmier": {"name": "Palmier en pot", "desc": "Une grande plante tropicale.", "kind": "deco", "price": 180, "level": 3, "model": "proc:palmier", "size": Vector2(1.0, 1.0), "ambiance": 2.0},
 	"boule": {"name": "Boule à facettes", "desc": "Boule disco qui tourne et colore la salle.", "kind": "deco", "price": 400, "level": 5, "model": "proc:disco", "size": Vector2(0.8, 0.8), "ambiance": 3.5, "light": Color(1.0, 1.0, 1.0)},
 }

@@ -179,6 +179,8 @@ func _target_pos(n: Node3D, a: Dictionary) -> Vector3:
 		return n.global_position
 	if n is Mess:
 		return n.global_position + Vector3(0, 0.05, 0)
+	if n is EmptyCan:
+		return (n as EmptyCan).hold_pos()
 	return n.global_position + Vector3(0, 1.3, 0)
 
 
@@ -211,6 +213,7 @@ func _update_focus() -> void:
 		_set_focus(best_tap, best_tap.hold_action(self))
 		return
 	var hit := _ray_hit()
+	var on_person := false
 	var wall := _ray_hit(Geo.LAYER_WORLD)
 	var hit_dist: float = o.distance_to(wall.position) if wall else INF
 	# Direct hit on a machine body or a person wins.
@@ -230,11 +233,15 @@ func _update_focus() -> void:
 			if not a.is_empty():
 				_set_focus(cand, a)
 				return
+		on_person = cand is Npc and o.distance_to(hit.position) < REACH + 0.3
 	var best: Node3D = null
 	var best_a := {}
 	var best_s := INF
 	for n in get_tree().get_nodes_in_group("holdable"):
 		if not n.is_inside_tree() or not n.is_visible_in_tree():
+			continue
+		# Looking at someone: not at what lies about his feet.
+		if on_person and (n is Mess or n is EmptyCan):
 			continue
 		var a: Dictionary = _ask(n)
 		# A client's card only shows when you look right at him, never over a machine.
@@ -510,6 +517,21 @@ func carry_kind() -> String:
 	return carry.get("kind", "")
 
 
+## Picks up an empty can lying at `from` (EmptyCan), for the bin. False when his hands are
+## taken or full.
+func take_empty_can(d: String, from: Vector3) -> bool:
+	var k := carry_kind()
+	if k != "" and k != "vides":
+		return false
+	var drinks: Array = (carry.get("drinks", []) as Array).duplicate() if k == "vides" else []
+	if drinks.size() >= MAX_CANS:
+		return false
+	drinks.append(d)
+	take_from(from)
+	carry = {"kind": "vides", "drinks": drinks}
+	return true
+
+
 ## Picks up a dirty glass. Returns false when the hands are full.
 func take_dirty_glass() -> bool:
 	if carry_kind() == "fut":
@@ -572,6 +594,19 @@ func _update_carry_view(delta: float) -> void:
 					cn.rb.set_meta("can_id", cid)
 					if _join_from.has(cid):
 						_node_in.append([cn.rb, _join_from[cid], cn.rb.position, 0.0])
+			"vides":
+				# The empty cans he picked up, one in each hand then beside them, for the bin.
+				var dl: Array = carry.get("drinks", [])
+				for i in dl.size():
+					var cn := Chope.make_can(_carry_view)
+					cn.rb.freeze = true
+					cn.rb.collision_layer = 0
+					cn.rb.collision_mask = 0
+					cn.set_drink(str(dl[i]))
+					cn.rb.position = CAN_SPOTS[i] if dl.size() > 1 else Vector3(0.24, -0.36, -0.7)
+					cn.rb.rotation.y = 0.4 - 0.3 * i
+					if i == dl.size() - 1 and _join_from.has("top"):
+						_node_in.append([cn.rb, _join_from.top, cn.rb.position, 0.0])
 			"packs":
 				var all: Array = []
 				for d: String in carry.get("items", {}):
@@ -761,6 +796,8 @@ func _send(v: Node3D, dest: Node3D, reveal: Callable) -> void:
 func _hand_kind() -> String:
 	if carry_kind() == "canette" and cans_of(carry).size() > 1:
 		return "canettes"
+	if carry_kind() == "vides":
+		return "canettes" if (carry.get("drinks", []) as Array).size() > 1 else "canette"
 	return carry_kind()
 
 

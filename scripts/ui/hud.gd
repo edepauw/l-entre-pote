@@ -316,7 +316,7 @@ func _update_hint() -> void:
 		1: t = "Rapporte les packs au bar : vise le sol à côté de ta table de camping et [E] pour poser un carton, [E] dessus pour l'ouvrir."
 		2: t = "Prêt ? Tourne la pancarte « OUVERT » à droite de la porte avec [E]."
 		3: t = "Un client attend devant ta table ? [E] sur un carton ouvert pour prendre une canette de ce qu'il veut (jusqu'à 4 en main), puis [E] sur lui pour le servir."
-		4: t = "Les canettes vides finissent par terre : vise-les et [E] pour ramasser. Les cartons vides vont à la poubelle. Un frigo (téléphone > Matériel) rafraîchit les canettes : bien fraîches, pourboire en plus."
+		4: t = "Les clients lâchent leurs canettes vides par terre : vise-les et [E] pour les ramasser, puis jette-les à la poubelle avec les cartons vides. Un frigo (téléphone > Matériel) rafraîchit les canettes : bien fraîches, pourboire en plus."
 		5: t = "Envie d'un vrai sol ou de papier peint ? Téléphone > Matériel > Déco : cartons de carrelage et rouleaux livrés devant la porte, à poser toi-même. Et l'AppStore du téléphone vend des applis de gestion (météo des clients, coursier, livret…)."
 	_postit.text = t
 	_postit.visible = t != "" and not phone_open() and _report == null and not is_instance_valid(minigame)

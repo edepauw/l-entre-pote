@@ -51,6 +51,7 @@ static func run(main: Node, which: String) -> void:
 			"rue": await _rue()
 			"poings": await _poings()
 			"emporter": await _emporter()
+			"vides": await _vides()
 			"prendre": await _prendre()
 			"traits": await _traits()
 			"ventre": await _ventre()
@@ -2000,6 +2001,68 @@ static func _prise() -> void:
 ## Clients' traits of character: the round at a table, the glass left on the table and the
 ## pique-assiette who drinks from it (and the fight), the can thrown, the râleur boxed quiet,
 ## the slate claimed, the singer in his corner, the clumsy one's puddle.
+## The empty can falls from the client's hand and lies whole on the floor (no crushed can out
+## of nowhere); aiming at him is not aiming at it; the boss picks it up and bins it.
+static func _vides() -> void:
+	var w := await _new_game(true, true)
+	var at := World.BAR_START + Vector3(0.0, 0.0, 3.0)
+	var bin := w.place_item("poubelle", at + Vector3(-2.5, 0, 0), 0.0, 0)
+	Game.is_open = true
+	w._spawn_t = 1e9
+	var n := _client(w, "Gégé", at)
+	await wait(0.5)
+	n._start_drinking({"drink": Catalog.DRINKS.keys()[0], "fill": 0.02, "can": true})
+	var g := n._glass
+	await wait(0.5)
+	n.avatar.let_go()
+	await wait(0.2)
+	var e: EmptyCan = null
+	for x in w.get_tree().get_nodes_in_group("empty_can"):
+		e = x
+	check(e != null and e.can == g, "la canette lâchée est la vraie, pas une autre")
+	if e == null:
+		return
+	var crushed := 0
+	for m in w.mess_root.get_children():
+		if m is Mess and m.kind == "canette":
+			crushed += 1
+	check(crushed == 0, "pas de canette écrasée sortie de nulle part (%d)" % crushed)
+	await wait(2.0)
+	var y := e.hold_pos().y
+	check(y < 0.2, "elle est tombée par terre (y=%.2f)" % y)
+	# Aimed at the client standing over it: it's him, not the can.
+	n.global_position = Vector3(e.hold_pos().x, 0.0, e.hold_pos().z) + Vector3(0.1, 0, 0)
+	n.state = "wander"
+	n._has_dest = false
+	await wait(0.2)
+	eyes(w, n.global_position + Vector3(0, 0, 1.6), n.global_position + Vector3(0, 1.0, 0))
+	await wait(0.3)
+	check(not (w.player.focus is EmptyCan), "on vise le client, pas la canette à ses pieds (%s)" % w.player.focus_action.get("text", "rien"))
+	n.queue_free()
+	await wait(0.3)
+	eyes(w, e.hold_pos() + Vector3(0, 0, 1.3), e.hold_pos())
+	await wait(0.3)
+	await shot("vides_sol")
+	check(w.player.focus == e, "on vise la canette vide (%s)" % w.player.focus_action.get("text", "rien"))
+	var a := e.hold_action(w.player)
+	check(a.get("job", "") == "vide", "on peut la ramasser (%s)" % a.get("text", ""))
+	e.hold_done(w.player, a)
+	await wait(0.4)
+	check(w.player.carry_kind() == "vides" and (w.player.carry.drinks as Array).size() == 1, "elle est dans la main du patron")
+	check(w.get_tree().get_nodes_in_group("empty_can").is_empty(), "plus rien par terre")
+	await shot("vides_main")
+	var b := bin.hold_action(w.player)
+	check(b.get("job", "") == "jeter", "à la poubelle (%s)" % b.get("text", ""))
+	bin.hold_done(w.player, b)
+	check(w.player.carry.is_empty(), "jetée, les mains vides")
+	# An old save's crushed can comes back a real one.
+	w.spawn_mess("canette", at + Vector3(1, 0, 1))
+	await wait(0.2)
+	check(w.get_tree().get_nodes_in_group("empty_can").size() == 1, "ancienne canette écrasée : une vraie canette vide")
+	var saved: Array = w.layout_data().get("vides", [])
+	check(saved.size() == 1, "les canettes vides se sauvegardent (%d)" % saved.size())
+
+
 static func _client(w: World, nm: String, at: Vector3, car := "") -> Npc:
 	var n := Npc.new()
 	w.npc_root.add_child(n)
